@@ -43,7 +43,7 @@ Every release ships all five downloads together with `SHA256SUMS.txt`; the Windo
 
 - **Find a moment:** search recognized screen text, inspect the full screenshot with zoom and pan, and step backward or forward through nearby moments. Gaps show when nothing was recorded and why (off, paused, idle, locked).
 - **Find your way back:** mark moments with a label (M), hop between marks and automatic keyframes (app switches, resumed recording, a new screen), and jump to a time (`14:30`, `yesterday 9:00`, `15m`).
-- **Take clips out:** select moments (click, Shift, Ctrl/Cmd) and copy a picture, save a PNG, or export a silent GIF or, with `ffmpeg` installed, a WebM. Exports are copies outside rsRewind's history.
+- **Take clips out.** Shift-drag the timeline strip to select a range, or Shift-click between cards. Copy a picture, save a PNG or silent GIF, or save a WebM with `ffmpeg` installed. On macOS, press Command+C or Control+C with two or more moments selected to copy an animated GIF. Copied and saved clips are outside rsRewind's history.
 - **Keep control:** visible recorder state, pause and stop controls, configurable exclusions and retention, two-step forget.
 - **Bring another computer:** [export and import history](https://spilloid.github.io/rsRewind/probes.html) into one view with a lane per machine. Transfers are file-based and manual; integrity checks do not authenticate the sender.
 - **Script it:** every command has `--json` output with stable, typed records (`rsrewind search`, `recent`, `gaps`, `status`, `doctor`, ...). [CLI and storage reference](docs/cli.md).

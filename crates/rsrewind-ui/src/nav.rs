@@ -224,8 +224,10 @@ pub enum Shortcut {
     Escape,
     /// Ctrl/Cmd+A: select every moment loaded around the cursor.
     SelectAll,
-    /// Ctrl/Cmd+C: copy the picture on stage.
-    CopyImage,
+    /// Ctrl/Cmd+C: copy the selection.
+    CopySelection,
+    /// Control+C on Mac: copy a timeline selection if no text field has focus.
+    CopySelectionWithControl,
 }
 
 pub fn shortcut(key: Key<&str>, modifiers: Modifiers) -> Option<Shortcut> {
@@ -254,9 +256,12 @@ pub fn shortcut(key: Key<&str>, modifiers: Modifiers) -> Option<Shortcut> {
         Key::Named(Named::Home) => Shortcut::Oldest,
         Key::Named(Named::End) => Shortcut::Latest,
         Key::Named(Named::Escape) => Shortcut::Escape,
+        Key::Character("c" | "C") if modifiers == Modifiers::COMMAND => Shortcut::CopySelection,
+        Key::Character("c" | "C") if cfg!(target_os = "macos") && modifiers == Modifiers::CTRL => {
+            Shortcut::CopySelectionWithControl
+        }
         Key::Character(c) if command => match c {
             "a" | "A" => Shortcut::SelectAll,
-            "c" | "C" => Shortcut::CopyImage,
             _ => return None,
         },
         Key::Character(c) => match c {
@@ -444,7 +449,16 @@ mod tests {
         );
         assert_eq!(
             shortcut(Key::Character("c"), Modifiers::COMMAND),
-            Some(Shortcut::CopyImage)
+            Some(Shortcut::CopySelection)
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            shortcut(Key::Character("c"), Modifiers::CTRL),
+            Some(Shortcut::CopySelectionWithControl)
+        );
+        assert_eq!(
+            shortcut(Key::Character("c"), Modifiers::COMMAND | Modifiers::SHIFT),
+            None
         );
         assert_eq!(shortcut(Key::Character("c"), none), None);
         assert_eq!(shortcut(Key::Character("m"), Modifiers::ALT), None);

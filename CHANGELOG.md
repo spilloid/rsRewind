@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Shift-drag the timeline strip in either direction to select a time range. On macOS, press
+  Command+C or Control+C with multiple moments selected to copy an animated GIF. The export panel
+  also offers Copy GIF and Save GIF. Copying uses the selected clip size and accepts GIFs up to 16 MiB.
+
 ## [0.2.0] - 2026-10-30
 
 Hardening toward 1.0. Recording no longer stops after a forget, a full disk is reported instead

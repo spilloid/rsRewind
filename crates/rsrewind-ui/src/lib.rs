@@ -10,6 +10,8 @@
 mod app;
 mod export;
 mod gaps;
+#[cfg(target_os = "macos")]
+mod gif_pasteboard;
 mod nav;
 mod pick;
 mod recorder;
