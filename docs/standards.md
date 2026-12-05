@@ -17,6 +17,13 @@ subject to STD-003 (doc freshness): a claim here that goes stale is a bug, not a
 | STD-007 repo metadata | adopted (license, changelog) / not-yet (attribution) | `LICENSE` is MIT, Joseph Spillers, 2026 (`check.sh std-007-license` passes). `CHANGELOG.md` is Keep a Changelog and its newest release equals `Cargo.toml`. Commits and PRs carry a `Co-Authored-By` / "Generated with Claude Code" line per the session default; the company-wide attribution position is still undecided. |
 | STD-008 UI capture validation | not-yet (partial evidence) | The desktop UI exists, and its screenshots on the website are captured from the running Windows build on synthetic history. There is no scripted assertion harness: the UI is a custom-drawn wgpu surface, so Playwright-style DOM overflow checks do not apply. The closest equivalent today is that layout, camera, culling and view math are pure functions with unit tests (`rsrewind-ui/src/timeline/model.rs`). A desktop screenshot-assertion harness remains a candidate (corporate-strategy D-0044), not a standard. `check.sh std-008-ci` fails for this repo, as it would for any repo without a `capture-*.mjs`. |
 
+## December 2026 release evidence
+
+The display opt-out and timeline GIF changes received independent adversarial review. The review
+rounds and synthetic checks are recorded in [the dev log](dev-process.md). Real-Mac acceptance for
+two-display capture and GIF paste into a destination app remains open. The Pages workflow checks
+that the version in the installation guide is public before deploying its download links.
+
 ## Portfolio status
 
 rsRewind is not yet in `corporate-strategy/state/products/` or `standards/check.sh`'s repo list. Where it sits

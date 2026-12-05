@@ -232,10 +232,10 @@ like any argument.
 
 ## Saving pictures and clips from the window
 
-The window can copy a moment's picture to the clipboard and save pictures and silent clips (PNG,
-GIF, and WebM when an `ffmpeg` executable is installed) to `<data folder>/exports/`. **An export is a
-copy that leaves rsRewind's history**: `forget`, retention and uninstall do not delete exported files
-or clipboard contents, and other programs can read them. The window says so before writing a file.
+The window can copy a moment's picture to the clipboard, copy an animated GIF on macOS, and save
+pictures and silent clips (PNG, GIF, and WebM with `ffmpeg`) to `<data folder>/exports/`. Other
+programs can read these copies. They can persist after `forget`, retention or uninstall. The
+window explains this before writing a file.
 Exports happen only when you ask, in the window's own process; the recorder is not involved, nothing
 is sent anywhere, and clips contain no audio (rsRewind records none). A moment that was forgotten
 after you picked it is not exported: the export stops and says the picture is gone. While an export

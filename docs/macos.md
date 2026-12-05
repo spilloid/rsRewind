@@ -1,16 +1,18 @@
 # macOS
 
-rsRewind on macOS is a native Apple Silicon app for macOS 14 (Sonoma) or newer: the same single
+rsRewind on macOS comes in native Apple Silicon and Intel preview builds for macOS 14 (Sonoma) or newer. It uses the same
 `rsrewind` executable as Windows and Linux, wrapped in `rsRewind.app`. It records with
 ScreenCaptureKit, recognises text with Apple Vision on device, shows a menu-bar item next to the
-clock, and starts at login through a per-user LaunchAgent. There is no Intel build.
+clock, and starts at login through a per-user LaunchAgent.
 
 [Install steps](https://spilloid.github.io/rsRewind/install.html#macos) · [Everyday guide](https://spilloid.github.io/rsRewind/guide.html) · [Privacy](../PRIVACY.md)
 
 ## Install
 
-Each release ships `rsrewind-vX.Y.Z-macos-arm64.dmg` alongside the Windows and Linux downloads,
-with its SHA-256 in `SHA256SUMS.txt`.
+Choose `rsrewind-vX.Y.Z-macos-arm64.dmg` for Apple Silicon or `rsrewind-vX.Y.Z-macos-x86_64.dmg`
+for the Intel preview. Both images have a SHA-256 entry in `SHA256SUMS.txt`. The
+[earlier 0.2.0 Intel preview](https://github.com/spilloid/rsRewind/releases/tag/intel-preview-0.2.0-20261205)
+has its own checksum and release notes.
 
 1. Download the disk image and `SHA256SUMS.txt` into the same folder and verify:
    `shasum -a 256 -c SHA256SUMS.txt 2>/dev/null | grep macos-arm64.dmg` must print `OK`.
@@ -205,23 +207,23 @@ a hosted Apple Silicon runner (`macos-15`, deployment target 14.0) for every pul
 `main`, then `scripts/package-macos.sh` assembles `dist/rsRewind.app` (`installer/macos/Info.plist`,
 icon, LICENSE and `THIRD-PARTY-NOTICES.html` in `Contents/Resources`), signs it ad hoc, checks that
 the binary links only system frameworks, and uploads the zipped app as a run artifact. The release
-workflow runs the same steps and `scripts/package-macos-dmg.sh` to produce the disk image that is
-published with every release. There is no Developer ID signature or notarization step; adding one
-is a distribution decision tracked in the ROADMAP.
+workflow runs native jobs on `macos-15` (Apple Silicon) and `macos-15-intel` and packages a disk
+image for each architecture with `scripts/package-macos-dmg.sh`. Both images are ad-hoc signed.
+Developer ID signing and notarization are tracked in the ROADMAP.
 
-To build locally you need an Apple Silicon Mac with macOS 14+, Xcode command-line tools and the
-pinned Rust toolchain: `cargo build --release -p rsrewind-cli --target aarch64-apple-darwin`, then
-`./scripts/package-macos.sh` (it expects `THIRD-PARTY-NOTICES.html`, from `cargo about generate
-about.hbs -o THIRD-PARTY-NOTICES.html`).
+To build locally on macOS 14+, install Xcode command-line tools and the Rust toolchain. Build
+`rsrewind-cli` with `cargo build --release -p rsrewind-cli --target aarch64-apple-darwin` on
+Apple Silicon or use `--target x86_64-apple-darwin` on Intel. Generate `THIRD-PARTY-NOTICES.html`
+with `cargo about generate about.hbs -o THIRD-PARTY-NOTICES.html`, then pass the built executable's
+path to `./scripts/package-macos.sh`.
 
 ## Status and verification
 
 - **2026-10-11:** the maintainer states that macOS is as stable in daily use as Windows and KDE
   Plasma. This is the owner's attestation from real-Mac use; it is not something hosted CI can
   prove, because a cloud runner has no interactive screen-recording grant and no desktop.
-- Hosted CI proves: arm64 build, lints, the full test suite (including the portable recorder tests
-  on fakes and the menu-bar model tests), bundle assembly, ad-hoc signature verification, and that
-  the packaged binary starts without Xcode or Homebrew libraries.
+- Hosted CI checks native builds, lints and tests (including fakes for recorder behavior), bundle
+  assembly, ad-hoc signatures and that the packaged binaries start without Xcode or Homebrew libraries.
 - The checklist below is what a release should still be checked against on a real Mac; it is the
   same kind of live verification `CLAUDE.md` asks for on every platform.
 

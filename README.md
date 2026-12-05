@@ -2,7 +2,7 @@
 
 **Find anything you saw.** rsRewind records what changes on your screen, reads the words on it, and lets you search and rewind your own history. It runs entirely on your computer: no account, no cloud, no telemetry, no server.
 
-**Current release: v0.2.0** · [Get rsRewind](https://spilloid.github.io/rsRewind/install.html) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
+**Current release: v0.2.1** (prerelease) · [Get rsRewind](https://spilloid.github.io/rsRewind/install.html) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
 
 ![rsRewind displaying synthetic history in the rewind window](site/img/room-dark.png)
 
@@ -23,10 +23,10 @@
 | Platform | What you get |
 |---|---|
 | **Windows 11 · x64** | [Signed per-user installer or portable ZIP](https://spilloid.github.io/rsRewind/install.html#windows). Capture with Windows.Graphics.Capture, OCR with Windows.Media.Ocr, a notification-area icon, start-at-login from the installer. Windows 10 is unverified. |
-| **macOS 14+ · Apple Silicon** | [Disk image with a native app](https://spilloid.github.io/rsRewind/install.html#macos). Capture with ScreenCaptureKit, OCR with Apple Vision, a menu-bar item, login startup through a per-user LaunchAgent. Ad-hoc signed, not notarized (Gatekeeper asks once); no Intel build. [Mac reference](docs/macos.md). |
+| **macOS 14+ · Apple Silicon and Intel preview** | [Choose a native Mac disk image](https://spilloid.github.io/rsRewind/install.html#macos). ScreenCaptureKit recording, Apple Vision text recognition, a menu-bar item, and login startup through a per-user LaunchAgent. Ad-hoc signed. Gatekeeper may ask for approval. [Mac reference](docs/macos.md). |
 | **Linux · x86-64** | [AppImage or tarball](https://spilloid.github.io/rsRewind/install.html#linux). Recording requires KDE Plasma 6 on Wayland (KWin provides screenshots and the window list); install Tesseract for text search. Other desktops can run the window and import history. |
 
-Every release ships all five downloads together with `SHA256SUMS.txt`; the Windows EXE and MSI are Authenticode-signed.
+This prerelease includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MSI are Authenticode-signed.
 
 ## Your first few minutes
 
@@ -50,7 +50,7 @@ Every release ships all five downloads together with `SHA256SUMS.txt`; the Windo
 - **Ask an assistant:** [optional MCP server](docs/mcp.md) over stdio for Claude Desktop, Claude Code and other MCP clients. Off by default, text-only unless you opt in to screenshots, no network port; returned history can reach the assistant provider.
 - **Go deeper:** [architecture](ARCHITECTURE.md), [build instructions](docs/development.md), [roadmap](ROADMAP.md).
 
-The [Intel Mac preview](https://github.com/spilloid/rsRewind/releases/tag/intel-preview-0.2.0-20261205) has a separate download for macOS 14 or later.
+The [earlier 0.2.0 Intel Mac preview](https://github.com/spilloid/rsRewind/releases/tag/intel-preview-0.2.0-20261205) remains available.
 
 Screenshots and recognized text stay in your local store unless you export them or enable an integration that shares them. rsRewind captures screen pixels and available window metadata; it does not record keystrokes or audio. Platform support and privacy enforcement have limits described in the linked guides.
 

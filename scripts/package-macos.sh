@@ -25,7 +25,7 @@ codesign --verify --strict --verbose=2 "$app"
 # Confirm the packaged executable starts without Xcode or toolchain dylibs.
 "$app/Contents/MacOS/rsrewind" --version
 otool -L "$app/Contents/MacOS/rsrewind" > dist/macos-linked-libraries.txt
-if grep -E '/Applications/Xcode|/Library/Developer|/opt/homebrew|/Users/runner' dist/macos-linked-libraries.txt; then
+if grep -E '/Applications/Xcode|/Library/Developer|/opt/homebrew|/usr/local/(Cellar|opt|lib)|/Users/runner' dist/macos-linked-libraries.txt; then
   echo 'non-system runtime dependency in packaged binary' >&2
   exit 1
 fi

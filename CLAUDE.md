@@ -5,7 +5,7 @@ repository.
 
 ## Mission
 
-rsRewind is a local-first screen-history recorder for Windows, macOS (Apple Silicon) and KDE Plasma (Wayland),
+rsRewind is a local-first screen-history recorder for Windows, macOS (Apple Silicon and Intel preview) and KDE Plasma (Wayland),
 written in Rust, with no cloud component. It watches the screen, keeps a searchable visual/text record of what changed,
 and gives the user that history back through a CLI and a native desktop UI — entirely on their
 own machine. See `README.md` for the product pitch, `ARCHITECTURE.md` for how it's built, and
@@ -178,6 +178,9 @@ Claims that cannot be checked mechanically live here with a date (STD-003 rule 4
 date is not allowed; re-verify it or delete it.
 
 - **2026-10-07:** Windows 10 support is unverified. Only Windows 11 (build 26200) has been run.
+- **2026-12-05:** macOS timeline GIF copy passed synthetic encoding tests and native readback on a
+  private pasteboard. Pasting into a destination app has not been checked. The test Mac exposed one
+  active physical display. The two-display recording and opt-out checklist in `docs/macos.md` is open.
 - **2026-10-07:** `rsrewind doctor` reports capture as failed when run from a non-interactive session
   (SSH: `GraphicsCaptureSession::IsSupported ... 0x80070424`) and passes in an interactive one. The
   installed v0.0.2 was last confirmed capturing from a scheduled task bound to the console session.

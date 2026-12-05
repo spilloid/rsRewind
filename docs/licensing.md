@@ -51,4 +51,4 @@ cargo about generate about.hbs -o THIRD-PARTY-NOTICES.html # what a release ship
 
 ## macOS app bundle
 
-The Apple Silicon app bundle shipped in each release's disk image includes `LICENSE` and `THIRD-PARTY-NOTICES.html` in `Contents/Resources`. ScreenCaptureKit, Vision and AppKit are system frameworks supplied by macOS, not third-party libraries distributed inside the app. Packaging checks linked libraries to reject Xcode, Homebrew and runner-local runtime dependencies.
+The Apple Silicon and Intel app bundles include `LICENSE` and `THIRD-PARTY-NOTICES.html` in `Contents/Resources`. ScreenCaptureKit, Vision and AppKit are macOS system frameworks. Packaging checks linked libraries for Xcode, Homebrew and runner-local runtime dependencies.
