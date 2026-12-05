@@ -260,10 +260,8 @@ pub fn shortcut(key: Key<&str>, modifiers: Modifiers) -> Option<Shortcut> {
         Key::Character("c" | "C") if cfg!(target_os = "macos") && modifiers == Modifiers::CTRL => {
             Shortcut::CopySelectionWithControl
         }
-        Key::Character(c) if command => match c {
-            "a" | "A" => Shortcut::SelectAll,
-            _ => return None,
-        },
+        Key::Character("a" | "A") if command => Shortcut::SelectAll,
+        Key::Character(_) if command => return None,
         Key::Character(c) => match c {
             "," => Shortcut::Keyframe {
                 forward: false,
