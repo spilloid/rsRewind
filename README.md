@@ -49,6 +49,8 @@ Every release ships all five downloads together with `SHA256SUMS.txt`; the Windo
 - **Ask an assistant:** [optional MCP server](docs/mcp.md) over stdio for Claude Desktop, Claude Code and other MCP clients. Off by default, text-only unless you opt in to screenshots, no network port; returned history can reach the assistant provider.
 - **Go deeper:** [architecture](ARCHITECTURE.md), [build instructions](docs/development.md), [roadmap](ROADMAP.md).
 
+The [Intel Mac preview](https://github.com/spilloid/rsRewind/releases/tag/intel-preview-0.2.0-20261205) has a separate download for macOS 14 or later.
+
 Screenshots and recognized text stay in your local store unless you export them or enable an integration that shares them. rsRewind captures screen pixels and available window metadata; it does not record keystrokes or audio. Platform support and privacy enforcement have limits described in the linked guides.
 
 ## Help and development
