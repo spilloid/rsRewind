@@ -28,7 +28,12 @@ png = "0.18"
 gif = "0.14"
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
 
-# Nothing in this crate is Windows-specific; Linux needs a windowing backend selected explicitly.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSString"] }
+
+# Linux needs a windowing backend selected explicitly.
 [target.'cfg(target_os = "linux")'.dependencies]
 iced = { workspace = true, features = ["x11", "wayland", "linux-theme-detection"] }
 
