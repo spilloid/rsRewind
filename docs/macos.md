@@ -122,10 +122,10 @@ bridges compiled into static archives by each crate's build script and linked in
 - **Menu bar** (`rsrewind-tray/src/macos.rs`, `native/Tray.swift`): AppKit owns the main thread;
   the bridge exchanges only menu JSON and row indices.
 - **Login** (`rsrewind-cli/src/macos_login.rs`): LaunchAgent plist generation with XML escaping.
-- **Diagnostics:** `rsrewind doctor` checks screen-recording authorization, takes **one real test
-  frame** of the first display (discarded at once, nothing stored: permission can read "granted"
-  while capture still fails; a 15 s ScreenCaptureKit timeout shows as "ScreenCaptureKit timed out",
-  worth watching for on a real Mac), reports the window list (counts of untitled windows, owners
+- **Diagnostics:** `rsrewind doctor` checks screen-recording authorization, lists each display and
+  takes a test frame on each included display when permission is granted. It discards those frames
+  immediately. Permission can read "granted" while capture fails. A 15 s ScreenCaptureKit timeout
+  shows as "ScreenCaptureKit timed out". The command reports the window list (counts of untitled windows, owners
   named by fallback, zero-size windows skipped) or the exact reason it is unknown, and the session
   state or the exact reason it is unknown (with the shape of any `loginwindow` windows). It asks
   for the permission only when you run `rsrewind start` interactively. Run from Terminal, macOS
@@ -231,13 +231,16 @@ about.hbs -o THIRD-PARTY-NOTICES.html`).
 
 ### Real-Mac checklist
 
-- `doctor` on a normal desktop: capture `[ ok ]` with a test frame, window context `[ ok ]` or
+- `doctor` on a normal desktop: every included display `[ ok ]` with a test frame, window context `[ ok ]` or
   `[warn]` with counts (not `[FAIL]`), idle/session `[ ok ]`; `status` shows moments growing and no
   "Nothing is being saved" line. Watch for `ScreenCaptureKit timed out` (the 15 s wait), for
   `bounds-unknown` or `unidentified-covering-window` (they would block recording on every tick), and
   note whether a `Title rules could not be checked` line appears and how fast its count grows.
 - Deny screen recording: actionable error from `doctor` and `start`, no stored screenshots.
 - Grant permission, reopen, record a synthetic desktop and search its recognised text.
+- Put distinct test text on two displays and verify both appear in search. Add the external display ID
+  to `capture.excluded_displays` and restart recording. Verify `doctor` shows its probe as skipped
+  and new test text only appears in search from the included display. Remove the opt-out and retest.
 - Place an excluded app or title on each display: the entire affected monitor is skipped.
 - Pause/resume, stop/start, confirm forget twice, and Quit the menu bar during recording.
 - Leave a static screen visible: screenshot count stays stable while the moment's duration extends.

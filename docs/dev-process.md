@@ -343,3 +343,18 @@ errors from Windows-only dependencies) and `rsrewind-cli` has two dead-code warn
   new guarantee.
 - **Verification:** see the commit; fmt, clippy `-D warnings` and `cargo test --workspace` green,
   daemon and CLI stop tests looped.
+
+### 2026-12-05 — Display opt-out and Intel Mac preview
+
+All active displays are included by default. A recorder restart applies exact OS display IDs from
+`capture.excluded_displays`. The recorder skips opted-out displays before opening a capture source.
+Doctor reports the selection and probes only included displays. Sol implemented the doctor checks.
+Astra independently reviewed capture and diagnostic boundaries and updated the UI health label. The
+review found two issues that changed the patch: a recycled capture handle could target another
+display, and focused-window attribution could borrow a title from an excluded display. Native
+identity checks and a focused-window regression cover those cases.
+
+The Intel bundle uses the normal ad-hoc signing and disk-image scripts with a filename derived
+from the built executable's architecture. Third-party notices were generated with cargo-about
+0.8.4 for `x86_64-apple-darwin`. Physical multi-display capture still requires a signed-in test
+with the macOS Screen Recording grant.

@@ -304,6 +304,7 @@ pub(crate) struct Recorder {
     pub(crate) handoff: Arc<Handoff>,
     detector: ChangeDetector,
     monitors: HashMap<String, MonitorSlot>,
+    excluded_displays: usize,
     /// Monotonic deadline for the next display enumeration.
     next_monitor_refresh: Duration,
     /// Last reason the whole recorder was not recording, for transition markers.
@@ -333,6 +334,7 @@ impl Recorder {
             handoff,
             detector,
             monitors: HashMap::new(),
+            excluded_displays: 0,
             next_monitor_refresh,
             last_reason: None,
             idle: false,
@@ -405,6 +407,7 @@ impl Recorder {
         let devices: Vec<String> = self.monitors.keys().cloned().collect();
         let mut facts = TickFacts {
             monitors: devices.len(),
+            excluded_displays: self.excluded_displays,
             window_list_unknown: windows.is_err(),
             idle_unknown: idle_ms.is_none(),
             idle,
@@ -522,11 +525,23 @@ impl Recorder {
             }
         }
 
+        // With display exclusions, a same-process window on this display does not establish
+        // that the focused window belongs here. Use only visible, intersecting window metadata.
+        let subject_focus = if self.config.capture.excluded_displays.is_empty() {
+            focus
+        } else {
+            None
+        };
+
         // Pull the newest frame even when we will not store it, so the pool never stalls and
         // `last_frame` always reflects the screen.
         let mut has_new_frame = false;
         if slot.capturer.is_none() {
-            match self.backends.capture.open(slot.handle) {
+            match self
+                .backends
+                .capture
+                .open(slot.handle, &slot.info.device_name)
+            {
                 Ok(capturer) => {
                     slot.capturer = Some(capturer);
                     counters::bump(&self.counters.capturer_restarts);
@@ -605,7 +620,7 @@ impl Recorder {
                     frame,
                     fingerprint: fingerprint.dhash(),
                     at: now,
-                    subject: subject_for(&on_monitor, focus),
+                    subject: subject_for(&on_monitor, subject_focus),
                 };
                 match send_job(&self.jobs, &self.handoff, job) {
                     Ok(()) => {
@@ -630,7 +645,7 @@ impl Recorder {
                 let job = Job::Extend {
                     device_name: device.to_string(),
                     at: now,
-                    subject: subject_for(&on_monitor, focus),
+                    subject: subject_for(&on_monitor, subject_focus),
                 };
                 if send_job(&self.jobs, &self.handoff, job).is_err() {
                     counters::bump(&self.counters.dropped_queue_full);
@@ -716,11 +731,21 @@ impl Recorder {
             Err(error) => {
                 counters::bump(&self.counters.capture_errors);
                 tracing::warn!(%error, "could not enumerate monitors");
+                if !self.config.capture.excluded_displays.is_empty() {
+                    // A stale handle cannot prove the screen is still included.
+                    self.monitors.clear();
+                    self.excluded_displays = 0;
+                }
                 return;
             }
         };
         let mut seen = Vec::with_capacity(found.len());
+        self.excluded_displays = 0;
         for (handle, info) in found {
+            if !self.config.capture.includes_display(&info.device_name) {
+                self.excluded_displays += 1;
+                continue;
+            }
             seen.push(info.device_name.clone());
             match self.monitors.get_mut(&info.device_name) {
                 // Same display, new geometry or handle (resolution change, sleep/wake): restart.

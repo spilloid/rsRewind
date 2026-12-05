@@ -16,7 +16,7 @@
 //!   an STA thread you never pump; free-threaded objects do not need one.
 
 use crate::error::{CaptureError, Result, WinContext};
-use crate::monitor::MonitorHandle;
+use crate::monitor::{MonitorHandle, monitor_info};
 use rsrewind_core::BgraFrame;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -62,6 +62,7 @@ type FrameSlot = Arc<Mutex<Option<Direct3D11CaptureFrame>>>;
 /// Captures one monitor. See the module docs for the threading model.
 pub struct MonitorCapturer {
     monitor: MonitorHandle,
+    device_name: String,
     adapter: Adapter,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
@@ -92,7 +93,7 @@ const _: () = {
 
 impl MonitorCapturer {
     /// Starts capturing `monitor`. The first frame typically arrives within one refresh.
-    pub fn new(monitor: MonitorHandle) -> Result<Self> {
+    pub fn new(monitor: MonitorHandle, device_name: &str) -> Result<Self> {
         if !GraphicsCaptureSession::IsSupported().ctx("GraphicsCaptureSession::IsSupported")? {
             return Err(CaptureError::Unsupported);
         }
@@ -101,6 +102,7 @@ impl MonitorCapturer {
 
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
             .ctx("GraphicsCaptureItem interop factory")?;
+        verify_monitor(monitor, device_name)?;
         // SAFETY: the HMONITOR came from EnumDisplayMonitors; a stale one makes this return an
         // error (E_INVALIDARG), not undefined behaviour.
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor.hmonitor()) }
@@ -162,6 +164,7 @@ impl MonitorCapturer {
             }
         };
 
+        verify_monitor(monitor, device_name)?;
         session
             .StartCapture()
             .ctx("GraphicsCaptureSession::StartCapture")?;
@@ -176,6 +179,7 @@ impl MonitorCapturer {
 
         Ok(Self {
             monitor,
+            device_name: device_name.to_owned(),
             adapter,
             device,
             context,
@@ -219,6 +223,7 @@ impl MonitorCapturer {
     /// Errors for which [`CaptureError::is_recoverable`] is true mean this capturer is finished:
     /// drop it and create a new one (after re-enumerating monitors).
     pub fn latest_frame(&mut self) -> Result<Option<BgraFrame>> {
+        verify_monitor(self.monitor, &self.device_name)?;
         if self.item_closed.load(Ordering::Acquire) {
             return Err(CaptureError::ItemClosed);
         }
@@ -356,6 +361,14 @@ impl MonitorCapturer {
         });
         Ok(texture)
     }
+}
+
+fn verify_monitor(monitor: MonitorHandle, device_name: &str) -> Result<()> {
+    // A handle can become stale or point at another display after a topology change.
+    if monitor_info(monitor.hmonitor()).is_none_or(|info| info.device_name != device_name) {
+        return Err(CaptureError::ItemClosed);
+    }
+    Ok(())
 }
 
 /// Copies the visible `width × height` region of a mapped BGRA texture into a packed frame.

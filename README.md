@@ -13,6 +13,7 @@
 - **Local-first, by construction.** No network code in the recording path, no listening socket, no cloud component. Your history is a SQLite database and WebP screenshots in a folder you own.
 - **Private by design.** Exclusion rules are checked *before* anything is written, and a whole monitor is skipped while any excluded window is visible on it. Where a platform cannot provide that information, rsRewind does not record. The recorder's state is always visible (`rsrewind status`, the icon next to the clock); there is no hidden mode.
 - **Records change, not time.** About once a second per monitor it checks whether the screen changed meaningfully; an unchanged screen extends the current moment instead of storing another identical screenshot.
+- **Display controls.** rsRewind includes all active displays by default. Run `rsrewind doctor` for display IDs and [exclude specific displays in `config.toml`](docs/cli.md#choose-which-displays-to-record).
 - **Reads what it sees, on device.** Text recognition uses the engine your platform already has (Windows.Media.Ocr, Apple Vision, Tesseract) and feeds a full-text index you can search.
 - **You decide what to keep.** Defaults keep 90 days with a 50 GB soft limit. Pause, resume, forget the last ten minutes or hour in two clicks, set retention and exclusions in one `config.toml`.
 - **One Rust executable.** `rsrewind` runs the recorder, the window, the tray or menu-bar icon, the command line and an optional MCP server. No browser runtime. MIT licensed.

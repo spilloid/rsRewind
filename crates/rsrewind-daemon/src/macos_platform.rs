@@ -96,16 +96,20 @@ impl ScreenContext for MacContext {
 }
 struct MacCapture;
 impl CaptureBackend for MacCapture {
-    fn open(&mut self, display: DisplayHandle) -> Result<Box<dyn FrameSource>, PlatformFault> {
+    fn open(
+        &mut self,
+        display: DisplayHandle,
+        device_name: &str,
+    ) -> Result<Box<dyn FrameSource>, PlatformFault> {
         let id = u32::try_from(display.0)
             .map_err(|_| PlatformFault::new("invalid macOS display", false))?;
-        Ok(Box::new(MacFrames(id)))
+        Ok(Box::new(MacFrames(id, device_name.to_owned())))
     }
 }
-struct MacFrames(u32);
+struct MacFrames(u32, String);
 impl FrameSource for MacFrames {
     fn latest_frame(&mut self) -> Result<Option<BgraFrame>, PlatformFault> {
-        macos::capture(self.0).map(Some).map_err(fault)
+        macos::capture(self.0, &self.1).map(Some).map_err(fault)
     }
 }
 struct MacIdle;

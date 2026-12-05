@@ -181,11 +181,16 @@ impl ScreenContext for PlasmaContext {
 struct PlasmaCapture(Rc<RefCell<PlasmaDesktop>>);
 
 impl CaptureBackend for PlasmaCapture {
-    fn open(&mut self, display: DisplayHandle) -> Result<Box<dyn FrameSource>, PlatformFault> {
+    fn open(
+        &mut self,
+        display: DisplayHandle,
+        device_name: &str,
+    ) -> Result<Box<dyn FrameSource>, PlatformFault> {
         let name = self
             .0
             .borrow()
             .name_of(display)
+            .filter(|name| name == device_name)
             .ok_or_else(|| PlatformFault::new("unknown display", true))?;
         Ok(Box::new(PlasmaFrames {
             desktop: self.0.clone(),

@@ -55,13 +55,23 @@ private func displayFacts(_ ds: [Display]) -> [[String: Any]] {
                 "width_px": d.width, "height_px": d.height]
     }
 }
+private func deviceName(_ id: CGDirectDisplayID) -> String? {
+    guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
+    return "macos-" + (CFUUIDCreateString(nil, uuid) as String)
+}
 @_cdecl("rs_capture_monitors") public func monitors() -> UnsafeMutablePointer<CChar>? {
     guard let ds = displays() else { return nil }
     guard geometryUsable(ds) else { return json(["error": "bad-display-geometry"]) }
-    return json(ds.map { d -> [String: Any] in
-        let uuid = CGDisplayCreateUUIDFromDisplayID(d.id).takeRetainedValue()
-        return ["id": d.id, "info": ["device_name": "macos-" + (CFUUIDCreateString(nil, uuid) as String), "left": d.x, "top": 0, "width": d.width, "height": d.height, "dpi": Int(96 * d.sx), "primary": d.id == CGMainDisplayID()]]
-    })
+    var facts: [[String: Any]] = []
+    for d in ds {
+        guard let name = deviceName(d.id) else { return nil }
+        let info: [String: Any] = [
+            "device_name": name, "left": d.x, "top": 0, "width": d.width, "height": d.height,
+            "dpi": Int(96 * d.sx), "primary": d.id == CGMainDisplayID()
+        ]
+        facts.append(["id": d.id, "info": info])
+    }
+    return json(facts)
 }
 private func ownerPid(_ w: [String: Any]) -> Int32? {
     guard let pid = w[kCGWindowOwnerPID as String] as? Int else { return nil }
@@ -180,27 +190,31 @@ private let FRAME_TIMEOUT: Int32 = 6
 private let FRAME_NO_IMAGE: Int32 = 7
 private let FRAME_BAD_SIZE: Int32 = 8
 private let FRAME_DRAW: Int32 = 9
-@_cdecl("rs_capture_frame") public func frame(_ id: UInt32, _ width: UnsafeMutablePointer<UInt32>, _ height: UnsafeMutablePointer<UInt32>, _ length: UnsafeMutablePointer<Int>, _ reason: UnsafeMutablePointer<Int32>, _ osCode: UnsafeMutablePointer<Int>) -> UnsafeMutableRawPointer? {
+@_cdecl("rs_capture_frame") public func frame(_ id: UInt32, _ name: UnsafePointer<CChar>, _ width: UnsafeMutablePointer<UInt32>, _ height: UnsafeMutablePointer<UInt32>, _ length: UnsafeMutablePointer<Int>, _ reason: UnsafeMutablePointer<Int32>, _ osCode: UnsafeMutablePointer<Int>) -> UnsafeMutableRawPointer? {
     reason.pointee = 0
     osCode.pointee = 0
     guard #available(macOS 14.0, *) else { reason.pointee = FRAME_OS_TOO_OLD; return nil }
     guard CGPreflightScreenCaptureAccess() else { reason.pointee = FRAME_NO_PERMISSION; return nil }
+    let expectedName = String(cString: name)
     let done = DispatchSemaphore(value: 0)
     let result = FrameResult()
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
         guard let content = content else { result.fail(FRAME_SHAREABLE_CONTENT, error); done.signal(); return }
-        guard let display = content.displays.first(where: { $0.displayID == id }) else { result.fail(FRAME_DISPLAY_NOT_FOUND, nil); done.signal(); return }
+        guard let display = content.displays.first(where: { $0.displayID == id }), deviceName(id) == expectedName else { result.fail(FRAME_DISPLAY_NOT_FOUND, nil); done.signal(); return }
         let config = SCStreamConfiguration()
         config.width = CGDisplayPixelsWide(id)
         config.height = CGDisplayPixelsHigh(id)
         config.showsCursor = true
         let filter = SCContentFilter(display: display, excludingWindows: [])
+        // A display ID can be reassigned while ScreenCaptureKit builds the filter.
+        guard deviceName(id) == expectedName else { result.fail(FRAME_DISPLAY_NOT_FOUND, nil); done.signal(); return }
         SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, error in
             if let image = image { result.set(image) } else { result.fail(FRAME_SCREENSHOT, error) }
             done.signal()
         }
     }
     guard done.wait(timeout: .now() + 15) == .success else { reason.pointee = FRAME_TIMEOUT; return nil }
+    guard deviceName(id) == expectedName else { reason.pointee = FRAME_DISPLAY_NOT_FOUND; return nil }
     let (captured, failure, code) = result.get()
     guard let image = captured else {
         reason.pointee = failure == 0 ? FRAME_NO_IMAGE : failure
