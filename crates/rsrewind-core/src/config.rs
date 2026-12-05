@@ -56,6 +56,9 @@ pub struct CaptureConfig {
     pub image_quality: u8,
     /// Stop storing new states after this many seconds without keyboard/mouse input.
     pub idle_after_secs: u32,
+    /// Exact device names of displays that should never be captured. An empty list captures all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excluded_displays: Vec<String>,
     /// Whether opening rsRewind (search, Start menu, `rsrewind launch`) and signing in also start the
     /// recorder, so recall works without anyone remembering to press Start. `false` brings up only the
     /// tray icon (which then says "not recording") and the window; recording starts when you press Start.
@@ -109,8 +112,15 @@ impl Default for CaptureConfig {
             change_threshold: 0.02,
             image_quality: 80,
             idle_after_secs: 300,
+            excluded_displays: Vec::new(),
             record_on_launch: true,
         }
+    }
+}
+
+impl CaptureConfig {
+    pub fn includes_display(&self, device_name: &str) -> bool {
+        !self.excluded_displays.iter().any(|id| id == device_name)
     }
 }
 
@@ -192,6 +202,9 @@ impl Config {
         if c.image_quality > 100 {
             return Err("capture.image_quality must be 0-100".into());
         }
+        if c.excluded_displays.iter().any(|id| id.trim().is_empty()) {
+            return Err("capture.excluded_displays must contain non-blank device names".into());
+        }
         if !self.storage.max_size_gb.is_finite() || self.storage.max_size_gb < 0.0 {
             return Err("storage.max_size_gb must be >= 0".into());
         }
@@ -223,6 +236,17 @@ mod tests {
         assert!(!config.capture.record_on_launch);
         // Opting out changes nothing else.
         assert_eq!(config.capture.idle_after_secs, 300);
+        Ok(())
+    }
+
+    #[test]
+    fn capture_includes_displays_by_default_and_matches_exact_device_names()
+    -> std::result::Result<(), String> {
+        assert!(Config::default().capture.includes_display(r"\\.\DISPLAY2"));
+        let config = Config::parse("[capture]\nexcluded_displays = ['\\\\.\\DISPLAY2']")?;
+        assert!(!config.capture.includes_display(r"\\.\DISPLAY2"));
+        assert!(config.capture.includes_display(r"\\.\DISPLAY20"));
+        assert!(Config::parse("[capture]\nexcluded_displays = [' ']").is_err());
         Ok(())
     }
 

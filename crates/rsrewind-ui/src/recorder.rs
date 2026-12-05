@@ -36,6 +36,7 @@ pub enum NotSaving {
     NoDisplays,
     Idle,
     Excluded,
+    DisplaysExcluded,
     /// A reason this window does not know (a newer recorder).
     Other,
 }
@@ -49,13 +50,14 @@ impl NotSaving {
             "no_displays" => Self::NoDisplays,
             "idle" => Self::Idle,
             "privacy_excluded" => Self::Excluded,
+            "displays_excluded" => Self::DisplaysExcluded,
             _ => Self::Other,
         }
     }
 
     /// A problem to fix, not an expected pause in saving.
     pub fn is_fault(self) -> bool {
-        !matches!(self, Self::Idle | Self::Excluded)
+        !matches!(self, Self::Idle | Self::Excluded | Self::DisplaysExcluded)
     }
 
     /// Why nothing is saved, one sentence for the empty window.
@@ -75,6 +77,7 @@ impl NotSaving {
             Self::Excluded => {
                 "An excluded window is visible on every screen, so nothing is stored."
             }
+            Self::DisplaysExcluded => "All connected displays are excluded in config.toml.",
             Self::Other => "The recorder reports that it stores nothing. Run `rsrewind doctor`.",
         }
     }
@@ -123,6 +126,7 @@ impl Recorder {
                 NotSaving::NoDisplays => "● Recording · nothing saved: no displays",
                 NotSaving::Idle => "● Recording · idle",
                 NotSaving::Excluded => "● Recording · excluded window on screen",
+                NotSaving::DisplaysExcluded => "● Recording · all displays excluded",
                 NotSaving::Other => "● Recording · nothing saved",
             },
             Self::Paused => "Paused",
@@ -280,6 +284,21 @@ mod tests {
         assert!(Recorder::NotRunning.can_start());
         assert!(!Recorder::Recording.can_start());
         assert!(!Recorder::Unknown.can_start());
+    }
+
+    #[test]
+    fn excluding_all_displays_shows_the_configured_pause() {
+        let recorder = Recorder::parse(
+            r#"{"state":"recording","not_saving":{"reason":"displays_excluded","fault":false}}"#,
+        );
+        assert_eq!(recorder, Recorder::NotSaving(NotSaving::DisplaysExcluded));
+        assert!(recorder.label().contains("all displays excluded"));
+        assert!(!NotSaving::DisplaysExcluded.is_fault());
+        assert!(
+            NotSaving::DisplaysExcluded
+                .explain()
+                .contains("config.toml")
+        );
     }
 
     #[test]

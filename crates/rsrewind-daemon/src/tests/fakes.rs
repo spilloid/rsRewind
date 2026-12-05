@@ -116,6 +116,7 @@ pub struct Desktop {
     pub pending: HashMap<DisplayHandle, VecDeque<BgraFrame>>,
     /// How often each display was asked for a frame.
     pub polls: HashMap<DisplayHandle, usize>,
+    pub opens: HashMap<DisplayHandle, usize>,
     pub window_queries: usize,
     /// Makes every frame poll fail (a broken grant, a lock screen on macOS).
     pub capture_fails: bool,
@@ -187,7 +188,12 @@ pub struct FakeCapture {
 }
 
 impl CaptureBackend for FakeCapture {
-    fn open(&mut self, display: DisplayHandle) -> Result<Box<dyn FrameSource>, PlatformFault> {
+    fn open(
+        &mut self,
+        display: DisplayHandle,
+        _device_name: &str,
+    ) -> Result<Box<dyn FrameSource>, PlatformFault> {
+        *lock(&self.desktop).opens.entry(display).or_default() += 1;
         Ok(Box::new(FakeFrames {
             desktop: self.desktop.clone(),
             display,

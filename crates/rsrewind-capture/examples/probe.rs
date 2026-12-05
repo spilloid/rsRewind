@@ -64,7 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (i, (handle, info)) in monitors.iter().enumerate() {
         println!("monitor [{i}] {}", info.device_name);
         let started = Instant::now();
-        let mut capturer = match MonitorCapturer::new(*handle) {
+        let mut capturer = match MonitorCapturer::new(*handle, &info.device_name) {
             Ok(capturer) => capturer,
             Err(error) => {
                 println!(
