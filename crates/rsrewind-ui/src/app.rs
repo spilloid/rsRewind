@@ -54,6 +54,7 @@ const SEARCH_ID: &str = "search";
 /// The navigator panel's "Go to" and mark-label fields (`g`, Shift+M).
 const GOTO_ID: &str = "goto";
 const LABEL_ID: &str = "mark-label";
+const EDIT_LABEL_ID: &str = "edit-label";
 /// Mark labels drawn in the room at once (the nearest).
 const ROOM_MARK_LABELS: usize = 6;
 
@@ -109,6 +110,8 @@ pub enum Message {
     SteppedKeyframe(u64, bool, Answer),
     /// The moments of a selection range.
     Ranged(u64, Answer),
+    /// Whether an input field had focus when the Mac Control+C shortcut was handled.
+    ControlCopy(u64, bool),
     /// Previous/next keyframe or mark; `true` second: extend the selection to it.
     GoKeyframe(bool, bool),
     GoMark(bool, bool),
@@ -152,6 +155,7 @@ pub enum Message {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportKind {
     CopyImage,
+    CopyGif,
     Png,
     Clip(ClipFormat),
 }
@@ -160,6 +164,7 @@ impl ExportKind {
     fn label(self) -> &'static str {
         match self {
             Self::CopyImage => "Copying the picture",
+            Self::CopyGif => "Copying an animated GIF",
             Self::Png => "Saving a PNG",
             Self::Clip(ClipFormat::Gif) => "Encoding a GIF",
             Self::Clip(ClipFormat::Webm) => "Encoding a WebM (ffmpeg)",
@@ -173,6 +178,7 @@ pub enum Exported {
     Saved(std::path::PathBuf),
     /// Full-size RGBA for the clipboard.
     Image(Arc<(u32, u32, Vec<u8>)>),
+    Gif(Arc<Vec<u8>>),
 }
 
 impl std::fmt::Debug for Exported {
@@ -180,6 +186,7 @@ impl std::fmt::Debug for Exported {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Saved(path) => f.debug_tuple("Saved").field(path).finish(),
+            Self::Gif(bytes) => write!(f, "Gif({} bytes)", bytes.len()),
             Self::Image(image) => write!(f, "Image({}x{})", image.0, image.1),
         }
     }
@@ -190,6 +197,29 @@ struct Running {
     kind: ExportKind,
     seq: u64,
     progress: Arc<Progress>,
+    copy: Option<ClipboardCopy>,
+}
+
+#[derive(Clone, Copy)]
+struct ClipboardCopy {
+    #[cfg(target_os = "macos")]
+    revision: isize,
+}
+
+impl ClipboardCopy {
+    fn begin() -> Self {
+        Self {
+            #[cfg(target_os = "macos")]
+            revision: crate::gif_pasteboard::revision(),
+        }
+    }
+}
+
+struct RangeRequest {
+    from: Timestamp,
+    to: Timestamp,
+    filter: SourceFilter,
+    copy: Option<ClipboardCopy>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -282,8 +312,8 @@ pub struct App {
     picks: Picks,
     picked: HashSet<FrameKey>,
     range_seq: u64,
-    /// The range and filter of the last range asked for (applied with its answer).
-    range_ask: (Timestamp, Timestamp, SourceFilter),
+    range_ask: Option<RangeRequest>,
+    range_error: Option<String>,
     /// The data folder (exports go to its `exports/`).
     data_root: std::path::PathBuf,
     /// An `ffmpeg` executable on PATH, for WebM (looked up once, at start).
@@ -383,7 +413,8 @@ impl App {
             picks: Picks::default(),
             picked: HashSet::new(),
             range_seq: 0,
-            range_ask: (Timestamp(0), Timestamp(0), SourceFilter::All),
+            range_ask: None,
+            range_error: None,
             data_root,
             ffmpeg: export::find_ffmpeg(),
             clip_size: export::DEFAULT_CLIP_SIZE,
@@ -493,6 +524,9 @@ impl App {
                 Task::none()
             }
             Message::Filter(filter) => {
+                if self.filter != filter {
+                    self.clear_picks();
+                }
                 self.filter = filter;
                 self.fit_bounds();
                 self.camera.cursor = self.camera.cursor.clamp(self.first, self.last);
@@ -645,6 +679,11 @@ impl App {
                     self.follow_cursor(),
                 ])
             }
+            Message::Timeline(timeline::Event::Range(from, to)) => {
+                self.picks.clear();
+                self.picked.clear();
+                self.request_range(Timestamp(from.round() as i64), Timestamp(to.round() as i64))
+            }
             Message::Timeline(timeline::Event::Hover(index)) => {
                 self.hovered = index;
                 Task::none()
@@ -671,14 +710,15 @@ impl App {
                     return Task::none();
                 };
                 let entry = moment.entry.clone();
+                // Shift with nothing to extend from (no anchor, nothing on stage) is a plain click.
+                if extend && !toggle && (self.picks.has_anchor() || self.selection.is_some()) {
+                    return self.extend_to(entry.started_at);
+                }
+                self.selection_changed();
                 if toggle {
                     self.picks.toggle(&entry);
                     self.picked = self.picks.frames();
                     return Task::none();
-                }
-                // Shift with nothing to extend from (no anchor, nothing on stage) is a plain click.
-                if extend && (self.picks.has_anchor() || self.selection.is_some()) {
-                    return self.extend_to(entry.started_at);
                 }
                 self.picks.single(&entry);
                 self.picked = self.picks.frames();
@@ -951,27 +991,52 @@ impl App {
                 if seq != self.range_seq {
                     return Task::none();
                 }
+                let Some(request) = self.range_ask.take() else {
+                    return Task::none();
+                };
                 match answer {
                     Answer::Between { entries, truncated } => {
-                        let (from, to, filter) = self.range_ask;
-                        self.picks
-                            .apply_range(entries, truncated, (from, to), |s| filter.admits(s));
+                        self.picks.apply_range(
+                            entries,
+                            truncated,
+                            (request.from, request.to),
+                            |s| request.filter.admits(s),
+                        );
                         self.picked = self.picks.frames();
-                        if truncated {
-                            self.nav_note = Some(format!(
-                                "Selected the first {} moments of that range (the most at once).",
-                                crate::worker::MAX_RANGE
-                            ));
+                        if self.picks.is_empty() {
+                            self.range_error =
+                                Some("No recorded moments start in that range.".into());
+                        }
+                        if let Some(copy) = request.copy
+                            && !self.picks.is_empty()
+                        {
+                            return self.copy_selection(copy);
                         }
                     }
-                    Answer::Failed(error) => self.nav_note = Some(error),
-                    _ => {}
+                    answer => {
+                        self.picks.clear();
+                        self.picked.clear();
+                        self.range_error = Some(match answer {
+                            Answer::Failed(error) => error,
+                            _ => {
+                                "Could not load the selected range. Try selecting it again.".into()
+                            }
+                        });
+                    }
+                }
+                Task::none()
+            }
+            Message::ControlCopy(seq, focused) => {
+                if !focused
+                    && seq == self.range_seq
+                    && (self.range_ask.is_some() || !self.picks.is_empty())
+                {
+                    return self.copy_selection(ClipboardCopy::begin());
                 }
                 Task::none()
             }
             Message::ClearPicks => {
-                self.picks.clear();
-                self.picked.clear();
+                self.clear_picks();
                 Task::none()
             }
             Message::AskExport(kind) => {
@@ -981,15 +1046,48 @@ impl App {
                 }
                 Task::none()
             }
-            Message::RunExport(kind) => self.run_export(kind),
+            Message::RunExport(kind) => {
+                let copy = matches!(kind, ExportKind::CopyImage | ExportKind::CopyGif)
+                    .then(ClipboardCopy::begin);
+                self.run_export(kind, copy)
+            }
             Message::ExportDone(seq, result) => {
-                if self.exporting.as_ref().is_none_or(|r| r.seq != seq) {
+                let Some(running) = self.exporting.as_ref().filter(|r| r.seq == seq) else {
                     return Task::none();
-                }
+                };
+                let cancelled = running.progress.cancelled();
+                let copy = running.copy;
                 self.exporting = None;
                 self.export_note = Some(match result {
                     Ok(Exported::Saved(path)) => format!("Saved {}", path.display()),
+                    Ok(Exported::Image(_) | Exported::Gif(_)) if cancelled => {
+                        "Export cancelled.".into()
+                    }
+                    #[cfg(target_os = "macos")]
+                    Ok(Exported::Image(_))
+                        if copy.is_some_and(|copy| {
+                            copy.revision != crate::gif_pasteboard::revision()
+                        }) =>
+                    {
+                        crate::gif_pasteboard::CHANGED.into()
+                    }
                     Ok(Exported::Image(image)) => self.put_on_clipboard(&image),
+                    Ok(Exported::Gif(bytes)) => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            copy.ok_or("Could not confirm clipboard ownership.")
+                                .and_then(|copy| crate::gif_pasteboard::copy(&bytes, copy.revision))
+                                .map_or_else(str::to_owned, |()| {
+                                    "Copied an animated GIF. Paste into an app that accepts GIFs."
+                                        .into()
+                                })
+                        }
+                        #[cfg(not(target_os = "macos"))]
+                        {
+                            let _ = (bytes, copy);
+                            "Use Save GIF in the export panel.".into()
+                        }
+                    }
                     Err(error) if error == export::CANCELLED => "Export cancelled.".into(),
                     Err(error) => format!("Export failed: {error}"),
                 });
@@ -1197,8 +1295,35 @@ impl App {
         let Some((from, to)) = self.picks.range_to(target, fallback) else {
             return Task::none();
         };
-        self.range_ask = (from, to, self.filter);
+        self.request_range(from, to)
+    }
+
+    fn selection_changed(&mut self) {
         self.range_seq += 1;
+        self.range_ask = None;
+        self.range_error = None;
+        self.export_note = None;
+        self.confirm_export = None;
+    }
+
+    fn clear_picks(&mut self) {
+        self.selection_changed();
+        self.picks.clear();
+        self.picked.clear();
+    }
+
+    fn request_range(&mut self, from: Timestamp, to: Timestamp) -> Task<Message> {
+        self.selection_changed();
+        if self.worker.is_none() {
+            self.range_error = Some("History is not open yet.".into());
+            return Task::none();
+        }
+        self.range_ask = Some(RangeRequest {
+            from,
+            to,
+            filter: self.filter,
+            copy: None,
+        });
         let seq = self.range_seq;
         self.ask(
             Ask::Between {
@@ -1244,26 +1369,49 @@ impl App {
                 if self.panel_open {
                     self.panel_open = false;
                     self.confirm_export = None;
-                } else if !self.picks.is_empty() {
-                    self.picks.clear();
-                    self.picked.clear();
+                } else {
+                    self.clear_picks();
                 }
                 Task::none()
             }
             Shortcut::SelectAll => {
                 let entries: Vec<TimelineEntry> =
                     self.moments.iter().map(|m| m.entry.clone()).collect();
+                self.selection_changed();
                 self.picks.all(&entries);
                 self.picked = self.picks.frames();
                 Task::none()
             }
-            Shortcut::CopyImage => self.copy_image(),
+            Shortcut::CopySelection => self.copy_selection(ClipboardCopy::begin()),
+            Shortcut::CopySelectionWithControl => {
+                if self.range_ask.is_none() && self.picks.is_empty() {
+                    return Task::none();
+                }
+                let seq = self.range_seq;
+                Task::batch(
+                    [SEARCH_ID, GOTO_ID, LABEL_ID, EDIT_LABEL_ID]
+                        .map(iced::widget::operation::is_focused),
+                )
+                .collect()
+                .map(move |focused| Message::ControlCopy(seq, focused.contains(&true)))
+            }
         }
     }
 
-    /// Copies the picked picture (or the one on stage) to the clipboard.
-    fn copy_image(&mut self) -> Task<Message> {
-        self.run_export(ExportKind::CopyImage)
+    fn copy_selection(&mut self, copy: ClipboardCopy) -> Task<Message> {
+        if let Some(request) = self.range_ask.as_mut() {
+            request.copy = Some(copy);
+            return Task::none();
+        }
+        if self.range_error.is_some() {
+            return Task::none();
+        }
+        let kind = if cfg!(target_os = "macos") && self.picks.len() > 1 {
+            ExportKind::CopyGif
+        } else {
+            ExportKind::CopyImage
+        };
+        self.run_export(kind, Some(copy))
     }
 
     /// The one picture single-frame actions use: the only picked moment, else the one on stage.
@@ -1297,8 +1445,15 @@ impl App {
     }
 
     /// Starts an export on its own thread (never the UI thread; the recorder is another process).
-    fn run_export(&mut self, kind: ExportKind) -> Task<Message> {
+    fn run_export(&mut self, kind: ExportKind, copy: Option<ClipboardCopy>) -> Task<Message> {
         self.confirm_export = None;
+        if self.range_ask.is_some() {
+            return Task::none();
+        }
+        if kind == ExportKind::CopyGif && !cfg!(target_os = "macos") {
+            self.export_note = Some("Use Save GIF in the export panel.".into());
+            return Task::none();
+        }
         if self.exporting.is_some() {
             self.export_note = Some("An export is already running.".into());
             return Task::none();
@@ -1325,7 +1480,7 @@ impl App {
                     })
                 }
             }
-            ExportKind::Clip(format) => {
+            ExportKind::CopyGif | ExportKind::Clip(_) => {
                 let frames: Vec<export::Frame> = self
                     .picks
                     .entries()
@@ -1338,6 +1493,10 @@ impl App {
                 let ffmpeg = self.ffmpeg.clone();
                 let size = self.clip_size;
                 Box::new(move || {
+                    let ExportKind::Clip(format) = kind else {
+                        return export::clipboard_gif(&media, &frames, size, &job_progress)
+                            .map(|bytes| Exported::Gif(Arc::new(bytes)));
+                    };
                     export::clip(
                         &media,
                         &frames,
@@ -1358,6 +1517,7 @@ impl App {
             kind,
             seq,
             progress,
+            copy,
         });
         Task::batch([
             Task::perform(
@@ -1826,7 +1986,9 @@ impl App {
         ]
         .spacing(4)
         .align_y(Alignment::Center);
-        if let Some((from, to)) = self.picks.span() {
+        if self.range_ask.is_some() || self.range_error.is_some() {
+            group = group.push(nav("✕".into(), Message::ClearPicks));
+        } else if let Some((from, to)) = self.picks.span() {
             group = group
                 .push(
                     button(
@@ -1946,6 +2108,7 @@ impl App {
             let line: Element<'_, Message> = match (&self.editing, self.confirm_delete) {
                 (Some((editing, label)), _) if *editing == id => row![
                     text_input("Label", label)
+                        .id(EDIT_LABEL_ID)
                         .on_input(Message::EditText)
                         .on_submit(Message::SaveEdit)
                         .padding([4, 8])
@@ -2019,7 +2182,7 @@ Shift+any of these extends the selection · G go to · Esc close",
     /// Exports: the single picture (copy, PNG) and, with two or more picked, a silent clip.
     fn export_section(&self) -> Element<'_, Message> {
         let t = self.tokens;
-        let idle = self.exporting.is_none();
+        let idle = self.exporting.is_none() && self.range_ask.is_none();
         let action = |label: &'static str, message: Option<Message>| {
             let b = button(text(label).size(12))
                 .padding([3, 8])
@@ -2084,7 +2247,7 @@ Shift+any of these extends the selection · G go to · Esc close",
                     single.then_some(Message::AskExport(Some(ExportKind::Png)))
                 ),
                 action(
-                    "GIF",
+                    "Save GIF",
                     clip.then_some(Message::AskExport(Some(ExportKind::Clip(ClipFormat::Gif))))
                 ),
                 webm,
@@ -2094,6 +2257,12 @@ Shift+any of these extends the selection · G go to · Esc close",
             sizes,
         ]
         .spacing(6);
+        if cfg!(target_os = "macos") && clip {
+            col = col.push(action(
+                "Copy GIF",
+                Some(Message::RunExport(ExportKind::CopyGif)),
+            ));
+        }
         if self.picks.len() > 1 && single {
             col = col.push(
                 text("Copy image and Save PNG use the moment on stage.")
@@ -2103,7 +2272,7 @@ Shift+any of these extends the selection · G go to · Esc close",
         }
         if !clip {
             col = col.push(
-                text("Click a card, then Shift-click (or Shift+[ ] , .) to pick a stretch for a clip.")
+                text("Shift-drag the timeline strip, or hold Shift and click another card to select a clip.")
                     .size(11)
                     .color(t.text_3),
             );
@@ -2488,17 +2657,54 @@ Shift+any of these extends the selection · G go to · Esc close",
             marks,
             stops: self.keyframes.iter().map(|k| k.at.0 as f64).collect(),
             flags: self.marks.iter().map(|m| m.at.0 as f64).collect(),
-            picked: self.picks.span().map(|(a, b)| (a.0 as f64, b.0 as f64)),
+            picked: self
+                .range_ask
+                .as_ref()
+                .map(|r| (r.from, r.to))
+                .or_else(|| self.picks.span())
+                .map(|(a, b)| (a.0 as f64, b.0 as f64)),
             cursor: self.camera.cursor,
             tokens: t,
             on_event: Message::Timeline,
         })
         .width(Fill)
         .height(Length::Fixed(30.0));
-        container(strip)
-            .style(move |_| t.panel())
-            .width(Fill)
-            .into()
+        let mut strip = column![container(strip).style(move |_| t.panel()).width(Fill),].spacing(2);
+        let truncated = self.range_ask.is_none() && self.picks.truncated;
+        if let Some(note) = &self.range_error {
+            strip = strip.push(text(note).size(12).color(t.text_2));
+        } else if truncated {
+            strip = strip.push(
+                text(format!(
+                    "Selected the first {} moments of that range.",
+                    crate::worker::MAX_RANGE
+                ))
+                .size(12)
+                .color(t.text_2),
+            );
+        }
+        let status = if let Some(request) = &self.range_ask {
+            Some(if request.copy.is_some() {
+                "Loading the selected range to copy…"
+            } else {
+                "Loading the selected range…"
+            })
+        } else if !self.panel_open {
+            self.export_note.as_deref()
+        } else {
+            None
+        };
+        if let Some(status) = status {
+            strip = strip.push(text(status).size(12).color(t.text_2));
+        } else if self.range_error.is_none() && !truncated {
+            let hint = if cfg!(target_os = "macos") {
+                "Shift-drag to select a range · ⌘C to copy"
+            } else {
+                "Shift-drag to select a range"
+            };
+            strip = strip.push(text(hint).size(12).color(t.text_2));
+        }
+        strip.into()
     }
 
     fn transport(&self) -> Element<'_, Message> {
@@ -2884,6 +3090,70 @@ mod tests {
         assert!(is_find_key(Key::Character("/"), Modifiers::empty()));
         assert!(!is_find_key(Key::Character("/"), Modifiers::COMMAND));
         assert!(!is_find_key(Key::Character("g"), Modifiers::COMMAND));
+    }
+
+    #[test]
+    fn a_queued_copy_waits_for_its_range_and_clearing_discards_it() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (mut app, _) = App::boot(DataDir::new(tmp.path()), crate::Appearance::Dark);
+        app.frames = None;
+        let moment = TimelineEntry {
+            event_id: rsrewind_core::EventId(1),
+            visual_state_id: rsrewind_core::VisualStateId(1),
+            started_at: Timestamp(125),
+            ended_at: Timestamp(150),
+            application: None,
+            window_title: None,
+            monitor: None,
+            media_path: String::new(),
+            ocr_status: "done".into(),
+            source: None,
+        };
+        let range = || Message::Timeline(timeline::Event::Range(100.0, 200.0));
+        let answer = || Answer::Between {
+            entries: vec![moment.clone()],
+            truncated: false,
+        };
+        let copy = ClipboardCopy {
+            #[cfg(target_os = "macos")]
+            revision: 7,
+        };
+
+        let _ = app.update(range());
+        let seq = app.range_seq;
+        let _ = app.update(Message::ControlCopy(seq, true));
+        assert!(app.range_ask.as_ref().is_some_and(|r| r.copy.is_none()));
+        let _ = app.copy_selection(copy);
+        let pending = app.range_ask.as_ref().and_then(|r| r.copy);
+        assert!(pending.is_some());
+        #[cfg(target_os = "macos")]
+        assert_eq!(pending.map(|p| p.revision), Some(copy.revision));
+        assert!(app.export_note.is_none());
+        let _ = app.update(Message::Ranged(seq, answer()));
+        assert_eq!(app.picks.len(), 1);
+        assert_eq!(app.export_note.as_deref(), Some("History is not open yet."));
+
+        let _ = app.update(range());
+        let seq = app.range_seq;
+        let _ = app.copy_selection(copy);
+        let _ = app.update(Message::ClearPicks);
+        let _ = app.update(Message::Ranged(seq, answer()));
+        assert!(app.picks.is_empty());
+        assert!(app.export_note.is_none());
+
+        let _ = app.update(range());
+        let _ = app.copy_selection(copy);
+        let _ = app.update(Message::Ranged(
+            app.range_seq,
+            Answer::Between {
+                entries: Vec::new(),
+                truncated: false,
+            },
+        ));
+        let _ = app.copy_selection(copy);
+        assert!(app.range_error.is_some());
+        assert!(app.export_note.is_none());
+        Ok(())
     }
 
     #[test]

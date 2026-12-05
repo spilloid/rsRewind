@@ -20,7 +20,7 @@ for a new mark, and has a "Go to" field that understands `14:30`, `yesterday 09:
 | `Shift` + any of the above (`<` `>` `{` `}`) | go there **and extend the selection** to it |
 | click / `Shift`-click / `Ctrl`(`Cmd`)-click a card | select one / the range from the anchor / toggle one |
 | `Ctrl+A` | select every moment loaded around the cursor |
-| `Ctrl+C` | copy the picked picture (or the one on stage) |
+| `Ctrl+C` / `Cmd+C` | copy a still picture or, on macOS, the selected GIF when two or more moments are selected |
 | `m` | mark the moment on stage (no label; rename later) |
 | `Shift+M` | open the panel to mark it with a label |
 | `g` | open the panel at "Go to" |
@@ -154,18 +154,26 @@ states never yield `visual_change`.
 or a Shift+navigation key picks every moment from the anchor (or, with none, the moment on stage) to
 the target, in timeline order across the lanes the filter admits, filled from history
 (`History::later` paging, at most 2 000), not just the loaded window; Ctrl/Cmd-click toggles one.
-The navigator shows "N picked · duration" and a clear button; the strip shows the span.
+Shift-drag on the strip previews a range and selects moments starting within it, in either
+direction. The navigator shows "N picked · duration" and a clear button. The strip shows the span.
+Copy can be requested while the range is loading. Clearing or replacing the selection, or changing
+the source filter, discards that request. A range with zero moments shows a message and copies nothing.
 
 **Exports** (`ui::export`) run on a thread of the window's process with progress and cancel; the
 recorder is another process and is never involved. Pictures come from `MediaReader` (no database).
 
 | Export | Acts on | How |
 |---|---|---|
-| Copy image (`Ctrl+C`) | the one picked moment, else the one on stage | full size, `arboard` (X11 / Wayland data-control / Win32) |
+| Copy image | the one picked moment, else the one on stage | full size, `arboard` |
 | Save PNG | same | full size, `png` crate |
-| GIF | 2-300 picked moments | `gif` crate, NeuQuant palette per frame, letterboxed to the first frame's size fitted to 480/720/960/1280 |
+| Save GIF | 2-300 picked moments | `gif` crate, NeuQuant palette per frame, letterboxed to the first frame's size fitted to 480/720/960/1280 |
+| Copy GIF (macOS) | 2-300 picked moments | same encoder and clip size as Save GIF, up to 16 MiB in memory, AppKit `com.compuserve.gif` pasteboard item |
 | WebM | same, only if `ffmpeg` is on PATH | PNG frames in a scratch folder + an `ffconcat` list with real durations, `ffmpeg -an -c:v libvpx-vp9`, scratch folder always removed |
 
+- On macOS, Command+C copies one picture or the selected animation. Control+C also copies when
+  there is a timeline selection and no text field has focus. Paste into an app that accepts animated
+  GIFs. If the clipboard changes while a copy is pending, rsRewind leaves those newer contents in
+  place. Windows and Linux keep Ctrl+C for still images and offer Save GIF in the export panel.
 - **Timing.** Each frame shows for the real time to the next moment, clamped to 0.25-1.5 s, so a
   ten-minute idle stretch is 1.5 s, not ten minutes; a clip longer than 60 s is sped up evenly
   (no frame under 60 ms). The last frame shows 1.5 s.
@@ -180,7 +188,8 @@ recorder is another process and is never involved. Pictures come from `MediaRead
   nobody (older than 60 s), and nothing else. A stale scratch folder never blocks the next export.
 - **Progress** redraws on a ~10 Hz tick, not every frame.
 - **Leaving the store.** Every file export first asks, saying the file is a copy outside
-  rsRewind's history that `forget` and retention will not delete (`PRIVACY.md`). Copy says so after.
+  rsRewind's history that `forget` and retention will not delete (`PRIVACY.md`). Copies to the system
+  clipboard also leave rsRewind's history.
 - **Forgotten pictures.** A moment picked before a `forget` (or retention) has no file any more: the
   export stops with "the picture from ... is gone", deletes its partial file, and never writes a
   blank frame.
@@ -189,8 +198,8 @@ recorder is another process and is never involved. Pictures come from `MediaRead
   ships FFmpeg; `ARCHITECTURE.md`'s "no FFmpeg until benchmarks justify it" is about storage and
   still holds. Without an `ffmpeg` on PATH the WebM button is disabled with a tooltip saying why.
   It is looked up once when the window opens.
-- **Boundary.** New UI dependencies are third-party and local-only (`png`, `gif`, `arboard`, which
-  brings `image`, `x11rb`, `wl-clipboard-rs`); no first-party crate was added, so
+- **Boundary.** UI dependencies for exports are third-party and local-only (`png`, `gif`, `arboard`
+  and the macOS `objc2` AppKit and Foundation bindings); no first-party crate was added, so
   `ui_boundary.rs` is unchanged and green. No CLI `clip` command was needed: the UI may spawn
   `ffmpeg` itself, as it spawns `rsrewind`.
 
