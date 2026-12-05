@@ -7,7 +7,7 @@ use crate::macos_facts::{
 };
 use rsrewind_core::{BgraFrame, MonitorInfo};
 use serde::Deserialize;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::OnceLock;
 unsafe extern "C" {
     fn rs_capture_permission(request: bool) -> bool;
@@ -16,6 +16,7 @@ unsafe extern "C" {
     fn rs_capture_session() -> *mut c_char;
     fn rs_capture_frame(
         id: u32,
+        device_name: *const c_char,
         width: *mut u32,
         height: *mut u32,
         length: *mut usize,
@@ -92,13 +93,16 @@ pub fn idle_millis() -> Option<u64> {
 }
 /// One frame of display `id`. Refused, before and after the capture, unless the session is
 /// active (the lock screen must never be captured, nor a frame taken just as it appeared).
-pub fn capture(id: u32) -> Result<BgraFrame, String> {
+pub fn capture(id: u32, device_name: &str) -> Result<BgraFrame, String> {
     session_idle().map_err(|why| format!("not capturing: {why}"))?;
+    let device_name = CString::new(device_name).map_err(|_| "invalid macOS display name")?;
     let (mut width, mut height, mut length, mut reason, mut os_code) = (0, 0, 0, 0, 0);
-    // SAFETY: output pointers refer to live locals for the duration of this synchronous call.
+    // SAFETY: the native code copies the name before returning and output pointers refer to live
+    // locals for the duration of this synchronous call.
     let p = unsafe {
         rs_capture_frame(
             id,
+            device_name.as_ptr(),
             &mut width,
             &mut height,
             &mut length,

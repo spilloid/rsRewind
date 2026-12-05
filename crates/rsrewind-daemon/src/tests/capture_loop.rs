@@ -41,6 +41,10 @@ fn config() -> Config {
 }
 
 fn harness(monitors: u64, capabilities: Capabilities) -> Harness {
+    harness_with_config(monitors, capabilities, config())
+}
+
+fn harness_with_config(monitors: u64, capabilities: Capabilities, config: Config) -> Harness {
     let desktop: SharedDesktop = Arc::new(Mutex::new(Desktop {
         monitors: (0..monitors).map(monitor).collect(),
         windows: Some(Vec::new()),
@@ -52,7 +56,7 @@ fn harness(monitors: u64, capabilities: Capabilities) -> Harness {
     let (tx, rx) = sync_channel(PERSIST_QUEUE);
     let handoff = Arc::new(Handoff::default());
     let recorder = Recorder::new(
-        config(),
+        config,
         capabilities,
         Backends {
             context: Box::new(FakeContext {
@@ -114,6 +118,73 @@ fn summary(job: &Job) -> String {
 }
 
 // ----- privacy -------------------------------------------------------------------------------
+
+#[test]
+fn display_opt_out_applies_at_start_and_to_reconnected_displays() {
+    let mut config = config();
+    config.capture.excluded_displays = vec![monitor(1).1.device_name];
+    let mut h = harness_with_config(2, Capabilities::WINDOWS, config);
+    h.desktop().show(display(0), frame(1));
+    h.desktop().show(display(1), frame(2));
+    h.tick(REC);
+    assert_eq!(h.drain(), ["state DISPLAY1 #1"]);
+    assert_eq!(h.desktop().polls(display(1)), 0);
+    assert!(!h.desktop().opens.contains_key(&display(1)));
+
+    h.desktop().monitors = vec![monitor(0)];
+    h.clock.advance(Duration::from_secs(30));
+    h.tick(REC);
+    assert_eq!(h.drain(), ["extend DISPLAY1"]);
+
+    let replacement = display(2);
+    h.desktop().monitors.push((replacement, monitor(1).1));
+    h.desktop().show(replacement, frame(3));
+    h.clock.advance(Duration::from_secs(30));
+    h.tick(REC);
+    assert_eq!(h.drain(), ["extend DISPLAY1"]);
+    assert_eq!(h.desktop().polls(replacement), 0);
+    assert!(!h.desktop().opens.contains_key(&replacement));
+}
+
+#[test]
+fn opting_out_of_all_connected_displays_is_an_expected_no_capture_state() {
+    let mut config = config();
+    config.capture.excluded_displays = vec![monitor(0).1.device_name];
+    let mut h = harness_with_config(1, Capabilities::WINDOWS, config);
+    h.desktop().show(display(0), frame(1));
+    for _ in 0..3 {
+        h.tick(REC);
+    }
+    assert!(h.drain().is_empty());
+    assert_eq!(h.desktop().polls(display(0)), 0);
+    assert_eq!(h.recorder.health(), Health::DisplaysExcluded);
+}
+
+#[test]
+fn an_excluded_display_cannot_supply_the_focused_window_title() {
+    let mut config = config();
+    config.capture.excluded_displays = vec![monitor(1).1.device_name];
+    let mut h = harness_with_config(2, Capabilities::WINDOWS, config);
+    {
+        let mut desktop = h.desktop();
+        desktop.windows = Some(vec![
+            window_on("Code.exe", "Included window", 10, 0),
+            window_on("Code.exe", "Excluded window", 10, 1),
+        ]);
+        desktop.focus = Some(focus("Code.exe", "Excluded window", 10));
+        desktop.show(display(0), frame(1));
+    }
+    h.tick(REC);
+    let titles: Vec<_> = h
+        .jobs
+        .try_iter()
+        .filter_map(|job| match job {
+            Job::NewState { subject, .. } => subject.map(|value| value.window.title),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["Included window"]);
+}
 
 #[test]
 fn an_excluded_window_skips_its_monitor_and_its_frame_is_never_stored_later() -> TestResult {

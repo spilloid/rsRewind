@@ -36,9 +36,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/check-docs.sh
+      - name: Wait for the download targets to be public
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\([0-9][0-9.]*\)".*/\1/p' Cargo.toml | head -1)
+          published=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 --json tagName --jq '.[].tagName')
+          if grep -Fxq "v$version" <<< "$published"; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Leave the published site in place until v$version is available. Run Pages again after publication."
+          fi
       - uses: actions/configure-pages@v5
+        if: steps.release.outputs.ready == 'true'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.release.outputs.ready == 'true'
         with:
           path: site
       - id: deployment
+        if: steps.release.outputs.ready == 'true'
         uses: actions/deploy-pages@v4

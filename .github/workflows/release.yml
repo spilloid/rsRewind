@@ -309,38 +309,50 @@ jobs:
             rsrewind-v*-linux-x86_64.AppImage
           if-no-files-found: error
 
-  # macOS Apple Silicon. Ad-hoc signed only (no Developer ID, not notarized): Gatekeeper will warn,
+  # macOS Apple Silicon and Intel. Ad-hoc signed only (no Developer ID, not notarized): Gatekeeper will warn,
   # and the release notes say so. Integrity is the SHA-256 published with the release.
   macos:
-    name: Build macOS disk image
+    name: Build macOS disk image (${{ matrix.arch }})
     needs: build
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            arch: arm64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            arch: x86_64
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
+      RUST_TARGET: ${{ matrix.target }}
+      PACKAGE_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
-      - name: Require Apple Silicon
-        run: test "$(uname -m)" = arm64
+      - name: Require the package's native architecture
+        run: test "$(uname -m)" = "$PACKAGE_ARCH"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked --workspace
-      - run: cargo build --locked --release -p rsrewind-cli --target aarch64-apple-darwin
+      - run: cargo build --locked --release -p rsrewind-cli --target "$RUST_TARGET"
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
       - run: cargo about generate about.hbs --fail -o THIRD-PARTY-NOTICES.html
-      - run: ./scripts/package-macos.sh
+      - run: ./scripts/package-macos.sh "target/$RUST_TARGET/release/rsrewind"
       - name: Package disk image
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: ./scripts/package-macos-dmg.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-payload
-          path: dist/rsrewind-v*-macos-arm64.dmg
+          name: macos-payload-${{ matrix.arch }}
+          path: dist/rsrewind-v*-macos-${{ matrix.arch }}.dmg
           if-no-files-found: error
 
   checksums:
@@ -362,15 +374,16 @@ jobs:
           path: payload
       - uses: actions/download-artifact@v4
         with:
-          name: macos-payload
+          pattern: macos-payload-*
+          merge-multiple: true
           path: payload
       - name: Write SHA256SUMS.txt
         shell: pwsh
         run: |
           Set-Location payload
           $files = Get-ChildItem -File | Where-Object { $_.Extension -in '.zip', '.msi', '.gz', '.dmg', '.appimage' }
-          # Every release must carry all five downloads; a missing one fails here, not after publishing.
-          $expected = '-windows-amd64.zip', '-x64.msi', '-linux-x86_64.tar.gz', '-linux-x86_64.AppImage', '-macos-arm64.dmg'
+          # Every release must carry all six downloads; a missing one fails before publishing.
+          $expected = '-windows-amd64.zip', '-x64.msi', '-linux-x86_64.tar.gz', '-linux-x86_64.AppImage', '-macos-arm64.dmg', '-macos-x86_64.dmg'
           foreach ($e in $expected) {
             if (-not ($files | Where-Object { $_.Name -like "*$e" })) { throw "missing release file *$e" }
           }
@@ -395,7 +408,7 @@ jobs:
   publish:
     name: Publish GitHub Release (prerelease)
     needs: [build, msi, linux, macos, checksums]
-    if: needs.build.outputs.dry_run != 'true'
+    if: github.event_name == 'push' && needs.build.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -420,7 +433,8 @@ jobs:
           path: assets
       - uses: actions/download-artifact@v4
         with:
-          name: macos-payload
+          pattern: macos-payload-*
+          merge-multiple: true
           path: assets
       - uses: actions/download-artifact@v4
         with:
@@ -431,7 +445,7 @@ jobs:
         run: |
           sha256sum --check --strict SHA256SUMS.txt
           for f in *.sha256; do sha256sum --check --strict "$f"; done
-          test "$(grep -c . SHA256SUMS.txt)" -eq 5
+          test "$(grep -c . SHA256SUMS.txt)" -eq 6
       # Release notes come from the matching CHANGELOG.md section, so the notes are written once,
       # reviewed in a PR, and cannot drift from what the tag contains.
       # Published as a prerelease first -- see docs/code-signing.md's
@@ -460,6 +474,7 @@ jobs:
           TGZ="rsrewind-v$VERSION-linux-x86_64.tar.gz"
           APPIMAGE="rsrewind-v$VERSION-linux-x86_64.AppImage"
           DMG="rsrewind-v$VERSION-macos-arm64.dmg"
+          INTEL_DMG="rsrewind-v$VERSION-macos-x86_64.dmg"
           {
             echo "# rsRewind v$VERSION"
             echo
@@ -476,6 +491,7 @@ jobs:
             echo "| [\`$TGZ\`]($BASE/$TGZ) | Linux x86-64: \`rsrewind\` (records on KDE Plasma, Wayland; not code-signed), LICENSE, README | \`$(awk -v f="$TGZ" '$2==f {print $1}' assets/SHA256SUMS.txt)\` |"
             echo "| [\`$APPIMAGE\`]($BASE/$APPIMAGE) | Linux x86-64 AppImage (\`chmod +x\`, run; no arguments opens the window; not code-signed) | \`$(awk -v f="$APPIMAGE" '$2==f {print $1}' assets/SHA256SUMS.txt)\` |"
             echo "| [\`$DMG\`]($BASE/$DMG) | macOS 14+, Apple Silicon: disk image, ad-hoc signed, **not notarized** (Gatekeeper will warn; development preview) | \`$(awk -v f="$DMG" '$2==f {print $1}' assets/SHA256SUMS.txt)\` |"
+            echo "| [\`$INTEL_DMG\`]($BASE/$INTEL_DMG) | macOS 14+, Intel preview: disk image, ad-hoc signed, **not notarized** | \`$(awk -v f="$INTEL_DMG" '$2==f {print $1}' assets/SHA256SUMS.txt)\` |"
             echo
             echo "Each file also has a \`<name>.sha256\` next to it, and \`SHA256SUMS.txt\` lists all of them."
             echo
@@ -505,8 +521,8 @@ jobs:
             echo "- Full history of changes: [CHANGELOG.md](https://github.com/$REPO/blob/v$VERSION/CHANGELOG.md)"
             echo
             echo "Everything stays on your machine: rsRewind has no cloud component and no network code in"
-            echo "the recording path. Published first as a pre-release; it becomes a normal release once"
-            echo "these files are verified. Known privacy issues: https://github.com/$REPO/issues/12"
+            echo "the recording path. This prerelease is available for testing. Known privacy issues:"
+            echo "https://github.com/$REPO/issues/12"
           } > notes.md
       - name: Create prerelease
         env:
@@ -518,4 +534,6 @@ jobs:
             assets/*.sha256 assets/SHA256SUMS.txt \
             --title "rsRewind v$VERSION" \
             --prerelease \
+            --verify-tag \
+            --latest=false \
             --notes-file notes.md

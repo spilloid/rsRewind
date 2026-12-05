@@ -518,7 +518,7 @@ functionality.
 
 ## macOS platform (2026-10-10; status refreshed 2026-10-11)
 
-**macOS backend** (`rsrewind-daemon/src/macos_platform.rs`, since 0.0.7; Apple Silicon, macOS 14+).
+**macOS backend** (`rsrewind-daemon/src/macos_platform.rs`, since 0.0.7; macOS 14+ on Apple Silicon and Intel preview).
 Native Apple APIs sit behind the same recorder platform seam as Windows and Plasma; the Swift
 bridges (`rsrewind-capture/src/macos.swift`, `rsrewind-ocr/src/macos.swift`,
 `rsrewind-tray/native/Tray.swift`) are compiled into static archives by the crates' build scripts

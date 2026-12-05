@@ -5,7 +5,11 @@ cd "$(dirname "$0")/.."
 binary=${1:-target/aarch64-apple-darwin/release/rsrewind}
 version=$(sed -n 's/^version = "\([0-9][0-9.]*\)".*/\1/p' Cargo.toml | head -1)
 [ -n "$version" ]
-[ "$(lipo -archs "$binary")" = arm64 ]
+arch=$(lipo -archs "$binary")
+case "$arch" in
+  arm64|x86_64) ;;
+  *) echo "expected a single macOS architecture, found: $arch" >&2; exit 1 ;;
+esac
 [ -s THIRD-PARTY-NOTICES.html ]
 app=dist/rsRewind.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -21,9 +25,10 @@ codesign --verify --strict --verbose=2 "$app"
 # Confirm the packaged executable starts without Xcode or toolchain dylibs.
 "$app/Contents/MacOS/rsrewind" --version
 otool -L "$app/Contents/MacOS/rsrewind" > dist/macos-linked-libraries.txt
-if grep -E '/Applications/Xcode|/Library/Developer|/opt/homebrew|/Users/runner' dist/macos-linked-libraries.txt; then
+if grep -E '/Applications/Xcode|/Library/Developer|/opt/homebrew|/usr/local/(Cellar|opt|lib)|/Users/runner' dist/macos-linked-libraries.txt; then
   echo 'non-system runtime dependency in packaged binary' >&2
   exit 1
 fi
-ditto -c -k --sequesterRsrc --keepParent "$app" "dist/rsRewind-$version-macos-arm64.zip"
-(cd dist && shasum -a 256 "rsRewind-$version-macos-arm64.zip" > "rsRewind-$version-macos-arm64.zip.sha256")
+archive="rsRewind-$version-macos-$arch.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$archive"
+(cd dist && shasum -a 256 "$archive" > "$archive.sha256")

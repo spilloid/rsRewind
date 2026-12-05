@@ -70,6 +70,8 @@ impl Moment {
 pub enum Event {
     /// Move the cursor to this moment (Unix ms).
     Scrub(f64),
+    /// Select moments starting between the two endpoints of a Shift-drag on the strip.
+    Range(f64, f64),
     /// The pointer is over this moment (index into the moments), or none.
     Hover(Option<usize>),
     /// This moment was clicked: alone, with Shift (`extend`: select the range from the anchor), or
@@ -224,7 +226,9 @@ where
                 let now = std::time::Instant::now();
                 // The first click cues the room, so the card may have moved under the pointer:
                 // a double-click opens the card the first click hit.
-                if let Some((then, from, frame)) = state.last_click
+                if !state.modifiers.shift()
+                    && !state.modifiers.command()
+                    && let Some((then, from, frame)) = state.last_click
                     && is_double_click(Some((then, from)), now, at)
                 {
                     state.last_click = None;
@@ -421,6 +425,9 @@ pub struct Strip<F> {
 #[derive(Debug, Default)]
 pub struct StripState {
     dragging: bool,
+    modifiers: iced::keyboard::Modifiers,
+    /// Time at press and the latest pointer time. Ordinary drags still scrub.
+    range: Option<(f64, f64)>,
 }
 
 impl<Message, F> shader::Program<Message> for Strip<F>
@@ -437,32 +444,59 @@ where
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
+        match event {
+            UiEvent::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.modifiers = *modifiers;
+                return None;
+            }
+            UiEvent::Window(iced::window::Event::Unfocused) => {
+                *state = StripState::default();
+                return Some(Action::request_redraw());
+            }
+            _ => {}
+        }
         let UiEvent::Mouse(event) = event else {
             return None;
         };
-        let scrub = |x: f32| {
-            let t = self.filament.t_of(x, bounds.width);
-            Action::publish((self.on_event)(Event::Scrub(t))).and_capture()
-        };
+        let time = |x| self.filament.t_of(x, bounds.width);
+        let publish = |event| Action::publish((self.on_event)(event)).and_capture();
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
-                let at = cursor.position_in(bounds)?;
+                let t = time(cursor.position_in(bounds)?.x);
                 state.dragging = true;
-                Some(scrub(at.x))
+                if state.modifiers.shift() {
+                    state.range = Some((t, t));
+                    Some(Action::request_redraw().and_capture())
+                } else {
+                    state.range = None;
+                    Some(publish(Event::Scrub(t)))
+                }
             }
             mouse::Event::CursorMoved { .. } if state.dragging => {
-                let at = cursor.position_from(bounds.position())?;
-                Some(scrub(at.x))
+                let t = time(cursor.position_from(bounds.position())?.x);
+                if let Some((_, end)) = &mut state.range {
+                    *end = t;
+                    Some(Action::request_redraw().and_capture())
+                } else {
+                    Some(publish(Event::Scrub(t)))
+                }
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) if state.dragging => {
                 state.dragging = false;
-                Some(Action::capture())
+                if let Some((start, last)) = state.range.take() {
+                    let end = cursor
+                        .position_from(bounds.position())
+                        .map_or(last, |p| time(p.x));
+                    Some(publish(Event::Range(start.min(end), start.max(end))))
+                } else {
+                    Some(Action::capture())
+                }
             }
             _ => None,
         }
     }
 
-    fn draw(&self, _state: &StripState, _cursor: mouse::Cursor, bounds: Rectangle) -> Cards {
+    fn draw(&self, state: &StripState, _cursor: mouse::Cursor, bounds: Rectangle) -> Cards {
         let t = &self.tokens;
         let (w, h) = (bounds.width, bounds.height);
         let mid = h / 2.0;
@@ -498,7 +532,11 @@ where
                 0.85,
             ));
         }
-        if let Some((from, to)) = self.picked {
+        if let Some((from, to)) = state
+            .range
+            .map(|(a, b)| (a.min(b), a.max(b)))
+            .or(self.picked)
+        {
             let (a, b) = (self.filament.x_of(from, w), self.filament.x_of(to, w));
             quads.push(Quad::solid(
                 [a - 1.0, mid - 11.0, (b - a).max(0.0) + 2.0, 22.0],
@@ -634,5 +672,75 @@ mod tests {
             t0,
             p
         ));
+    }
+
+    #[test]
+    fn shift_drag_previews_and_selects_a_range_in_either_direction() {
+        use iced::keyboard::{Event as KeyEvent, Modifiers};
+        use iced::widget::shader::Program;
+        use mouse::{Button, Cursor, Event as MouseEvent};
+
+        let strip = Strip {
+            filament: Filament::new(100, 500),
+            gaps: Vec::new(),
+            marks: Vec::new(),
+            stops: Vec::new(),
+            flags: Vec::new(),
+            picked: None,
+            cursor: 100.0,
+            tokens: Tokens::DARK,
+            on_event: std::convert::identity,
+        };
+        let bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 128.0,
+            height: 30.0,
+        };
+        let first = Point::new(Filament::INSET, 15.0);
+        let last = Point::new(bounds.width - Filament::INSET, 15.0);
+        let mut state = StripState::default();
+        let mut on_event = |event, at| {
+            strip
+                .update(&mut state, &event, bounds, Cursor::Available(at))
+                .and_then(|action| action.into_inner().0)
+        };
+        let press = UiEvent::Mouse(MouseEvent::ButtonPressed(Button::Left));
+        let release = UiEvent::Mouse(MouseEvent::ButtonReleased(Button::Left));
+        assert!(matches!(
+            on_event(press.clone(), first),
+            Some(Event::Scrub(100.0))
+        ));
+        assert!(matches!(
+            on_event(
+                UiEvent::Mouse(MouseEvent::CursorMoved { position: last }),
+                last
+            ),
+            Some(Event::Scrub(500.0))
+        ));
+        assert!(on_event(release.clone(), last).is_none());
+
+        for (start, end) in [(first, last), (last, first)] {
+            on_event(
+                UiEvent::Keyboard(KeyEvent::ModifiersChanged(Modifiers::SHIFT)),
+                start,
+            );
+            assert!(on_event(press.clone(), start).is_none());
+            assert!(
+                on_event(
+                    UiEvent::Mouse(MouseEvent::CursorMoved { position: end }),
+                    end
+                )
+                .is_none()
+            );
+            on_event(
+                UiEvent::Keyboard(KeyEvent::ModifiersChanged(Modifiers::NONE)),
+                end,
+            );
+            assert!(matches!(
+                on_event(release.clone(), end),
+                Some(Event::Range(100.0, 500.0))
+            ));
+        }
     }
 }

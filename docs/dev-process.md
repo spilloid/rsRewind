@@ -343,3 +343,36 @@ errors from Windows-only dependencies) and `rsrewind-cli` has two dead-code warn
   new guarantee.
 - **Verification:** see the commit; fmt, clippy `-D warnings` and `cargo test --workspace` green,
   daemon and CLI stop tests looped.
+
+### 2026-12-05 — Display opt-out and Intel Mac preview
+
+All active displays are included by default. A recorder restart applies exact OS display IDs from
+`capture.excluded_displays`. The recorder skips opted-out displays before opening a capture source.
+Doctor reports the selection and probes only included displays. Sol implemented the doctor checks.
+Astra independently reviewed capture and diagnostic boundaries and updated the UI health label. The
+review found two issues that changed the patch: a recycled capture handle could target another
+display, and focused-window attribution could borrow a title from an excluded display. Native
+identity checks and a focused-window regression cover those cases.
+
+The Intel bundle uses the normal ad-hoc signing and disk-image scripts with a filename derived
+from the built executable's architecture. Third-party notices were generated with cargo-about
+0.8.4 for `x86_64-apple-darwin`. Physical multi-display capture still requires a signed-in test
+with the macOS Screen Recording grant.
+
+### 2026-12-05 — Timeline ranges and animated GIF copy
+
+Sol implemented Shift-drag range selection, queued copy while the history worker loads the range,
+and native macOS GIF clipboard output. Windows and Linux retain still-image copy and GIF file
+export. Astra independently reviewed the diff and found that a delayed encode could overwrite text
+copied in the meantime. Each macOS copy now records the pasteboard change count when the request
+is accepted, including a request queued for a range. The GIF writer checks the count immediately
+before claiming the pasteboard. AppKit exposes the check and claim as separate calls.
+
+Regression coverage includes forward and reverse selection, ordinary scrubbing, queued copy and
+clear, the text-focus guard, GIF timing and size limits, native GIF bytes read from a private
+pasteboard, and preservation of newer text on that private pasteboard.
+
+Intel Mac verification passed 73 UI tests in the workspace sandbox, including a WebM encode with
+the installed FFmpeg's x265 library path supplied for the test. The sandbox blocks AppKit pasteboard
+access. Both native tests passed when the same test binary ran with desktop access and only the
+private-pasteboard tests selected. Formatting, diff whitespace and the docs and site checks passed.

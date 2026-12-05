@@ -716,7 +716,9 @@ pub fn frame_failure(reason: i32, os_code: i64) -> String {
         NO_PERMISSION => "Screen Recording permission is not granted to this process",
         OS_TOO_OLD => "ScreenCaptureKit screenshots need macOS 14 or newer",
         SHAREABLE_CONTENT => "ScreenCaptureKit could not list shareable content",
-        DISPLAY_NOT_FOUND => "the display is not in ScreenCaptureKit's shareable content",
+        DISPLAY_NOT_FOUND => {
+            "the display was disconnected, changed identity, or is unavailable to ScreenCaptureKit"
+        }
         SCREENSHOT => "ScreenCaptureKit failed to capture the screenshot",
         TIMEOUT => "ScreenCaptureKit timed out (no answer within 15 s)",
         NO_IMAGE => "ScreenCaptureKit returned no image",

@@ -1,7 +1,7 @@
 //! `rsrewind doctor`: every check reports ok / warn / fail with one plain sentence.
 
 use anyhow::Result;
-use rsrewind_core::{Config, DataDir, Timestamp};
+use rsrewind_core::{Config, DataDir, MonitorInfo, Timestamp};
 use rsrewind_storage::{MIGRATIONS, SCHEMA_VERSION, StorageError, Store};
 use serde::Serialize;
 use std::process::ExitCode;
@@ -27,6 +27,35 @@ fn check(name: &'static str, level: Level, detail: impl Into<String>) -> Check {
         level,
         detail: detail.into(),
     }
+}
+
+fn display_check(
+    info: &MonitorInfo,
+    config: Option<&Config>,
+    probe: impl FnOnce() -> (Level, String),
+) -> Check {
+    let (level, state, detail) = match config {
+        None => (
+            Level::Warn,
+            "unknown",
+            "config unavailable; probe skipped".into(),
+        ),
+        Some(config) if !config.capture.includes_display(&info.device_name) => {
+            (Level::Ok, "excluded", "probe skipped".into())
+        }
+        Some(_) => {
+            let (level, detail) = probe();
+            (level, "included", detail)
+        }
+    };
+    check(
+        "display",
+        level,
+        format!(
+            "{} ({}x{}): {state}, {detail}",
+            info.device_name, info.width, info.height
+        ),
+    )
 }
 
 pub fn run(data: &DataDir, json: bool) -> Result<ExitCode> {
@@ -218,35 +247,27 @@ fn collect(data: &DataDir) -> Vec<Check> {
             Ok(monitors) if monitors.is_empty() => {
                 checks.push(check("capture", Level::Fail, "Windows reports no displays"))
             }
-            Ok(monitors) => {
-                // Starting a capture session proves Windows.Graphics.Capture works here; no frame
-                // is read or stored.
-                let (handle, info) = &monitors[0];
-                match rsrewind_capture::MonitorCapturer::new(*handle) {
-                    Ok(_) => checks.push(check(
-                        "capture",
-                        Level::Ok,
-                        format!(
-                            "{} display(s); screen capture works on {} ({}x{})",
-                            monitors.len(),
-                            info.device_name,
-                            info.width,
-                            info.height
+            Ok(monitors) => checks.extend(monitors.into_iter().map(|(handle, info)| {
+                display_check(&info, config.as_ref(), || {
+                    // Starting the session checks the WGC path without reading or storing a frame.
+                    match rsrewind_capture::MonitorCapturer::new(handle, &info.device_name) {
+                        Ok(_) => (Level::Ok, "Windows.Graphics.Capture session started".into()),
+                        Err(error) => (
+                            Level::Fail,
+                            format!("Windows.Graphics.Capture failed: {error}"),
                         ),
-                    )),
-                    Err(error) => checks.push(check(
-                        "capture",
-                        Level::Fail,
-                        format!("Windows.Graphics.Capture failed: {error}"),
-                    )),
-                }
-            }
+                    }
+                })
+            })),
             Err(error) => checks.push(check("capture", Level::Fail, error.to_string())),
         }
     }
 
     #[cfg(target_os = "macos")]
     checks.extend(macos_checks(config.as_ref()));
+
+    #[cfg(target_os = "linux")]
+    checks.extend(linux_display_checks(config.as_ref()));
 
     // OCR
     #[cfg(windows)]
@@ -392,8 +413,8 @@ fn collect(data: &DataDir) -> Vec<Check> {
     checks
 }
 
-/// Screen Recording, one real test frame, the window list and the session, each with the exact
-/// condition that failed. Nothing captured is stored or printed: only counts and fixed sentences.
+/// Screen Recording, per-display probes, window context and session state. Test frames are dropped
+/// immediately and never printed or stored.
 #[cfg(target_os = "macos")]
 fn macos_checks(config: Option<&Config>) -> Vec<Check> {
     use rsrewind_capture::macos;
@@ -410,7 +431,8 @@ fn macos_checks(config: Option<&Config>) -> Vec<Check> {
         |c| RuleNeeds::of(&c.privacy),
     );
 
-    if !macos::screen_recording_permission(false) {
+    let permission = macos::screen_recording_permission(false);
+    if !permission {
         checks.push(check(
             "capture",
             Level::Fail,
@@ -420,42 +442,38 @@ fn macos_checks(config: Option<&Config>) -> Vec<Check> {
                  {TERMINAL_HINT}"
             ),
         ));
-    } else {
-        match macos::monitors() {
-            Ok(displays) => match displays.first() {
-                // Permission can read "granted" while capture still fails (the grant belongs to
-                // another code identity), so take one real frame. It is dropped at once.
-                Some(first) => match macos::capture(first.id) {
-                    Ok(frame) => checks.push(check(
-                        "capture",
+    }
+    match macos::monitors() {
+        Ok(displays) if displays.is_empty() => {
+            checks.push(check("capture", Level::Fail, "macOS reports no displays"));
+        }
+        Ok(displays) => checks.extend(displays.into_iter().map(|display| {
+            display_check(&display.info, config, || {
+                if !permission {
+                    return (Level::Warn, "probe skipped without Screen Recording permission".into());
+                }
+                // A grant can belong to another code identity. Taking a frame exercises capture.
+                match macos::capture(display.id, &display.info.device_name) {
+                    Ok(_) => (
                         Level::Ok,
-                        format!(
-                            "{} display(s); Screen Recording granted; a test frame of {} ({}x{}) \
-                             was captured and discarded (nothing stored)",
-                            displays.len(),
-                            first.info.device_name,
-                            frame.width,
-                            frame.height
-                        ),
-                    )),
-                    Err(error) => checks.push(check(
-                        "capture",
+                        "Screen Recording granted; test frame captured and discarded".into(),
+                    ),
+                    Err(error) => (
                         Level::Fail,
                         format!(
-                            "{} display(s) and Screen Recording reported granted, but a test \
-                             capture of {} failed: {error}. If permission looks granted, macOS may \
+                            "Screen Recording reported granted, but the test frame failed: {error}. \
+                             If permission looks granted, macOS may \
                              tie it to a different build of the ad-hoc-signed app: remove rsRewind \
                              from the Screen Recording list, add it again and restart it. \
-                             {TERMINAL_HINT}",
-                            displays.len(),
-                            first.info.device_name
+                             {TERMINAL_HINT}"
                         ),
-                    )),
-                },
-                None => checks.push(check("capture", Level::Fail, "macOS reports no displays")),
-            },
-            Err(error) => checks.push(check("capture", Level::Fail, error)),
-        }
+                    ),
+                }
+            })
+        })),
+        Err(error) => checks.push(check("capture", Level::Fail, error)),
+    }
+    if permission {
         match macos::window_list(needs) {
             Ok(list) => {
                 let s = list.stats;
@@ -538,6 +556,38 @@ fn macos_checks(config: Option<&Config>) -> Vec<Check> {
         )),
     }
     checks
+}
+
+#[cfg(target_os = "linux")]
+fn linux_display_checks(config: Option<&Config>) -> Vec<Check> {
+    use rsrewind_capture::kwin::Kwin;
+    use std::path::PathBuf;
+
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(std::env::temp_dir)
+        .join("rsrewind");
+    // The KWin snapshot reports metadata; ScreenShot2 is a separate, privileged call.
+    match Kwin::connect(&runtime).and_then(|mut kwin| kwin.snapshot()) {
+        Ok(snapshot) if snapshot.screens.is_empty() => {
+            vec![check("capture", Level::Warn, "KWin reports no displays")]
+        }
+        Ok(snapshot) => snapshot
+            .monitors()
+            .iter()
+            .map(|info| {
+                display_check(info, config, || {
+                    (Level::Ok, "KWin display detected; no frame taken".into())
+                })
+            })
+            .collect(),
+        Err(error) => vec![check(
+            "capture",
+            Level::Warn,
+            format!("could not list KDE Plasma displays: {}", error.message),
+        )],
+    }
 }
 
 /// What the size limit counts, against the limit. Retention runs hourly, so being up to an hour of
@@ -728,7 +778,43 @@ fn replication_check(data: &DataDir, store: &Store, config: Option<&Config>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::parse_df_available;
+    use super::{Config, Level, MonitorInfo, display_check, parse_df_available};
+
+    #[test]
+    fn only_included_displays_are_probed() -> Result<(), Box<dyn std::error::Error>> {
+        let info = MonitorInfo {
+            device_name: "display-2".into(),
+            left: 1920,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            dpi: 96,
+            primary: false,
+        };
+        let config = Config::parse("[capture]\nexcluded_displays = ['display-2']")?;
+        let excluded = display_check(&info, Some(&config), || {
+            panic!("probed an excluded display")
+        });
+        assert_eq!(excluded.level, Level::Ok);
+        assert_eq!(
+            excluded.detail,
+            "display-2 (1920x1080): excluded, probe skipped"
+        );
+
+        let unknown = display_check(&info, None, || panic!("probed without a config"));
+        assert_eq!(unknown.level, Level::Warn);
+        assert!(unknown.detail.contains("config unavailable; probe skipped"));
+
+        let included = display_check(&info, Some(&Config::default()), || {
+            (Level::Fail, "test probe failed".into())
+        });
+        assert_eq!(included.level, Level::Fail);
+        assert_eq!(
+            included.detail,
+            "display-2 (1920x1080): included, test probe failed"
+        );
+        Ok(())
+    }
 
     #[test]
     fn df_output_gives_available_bytes() {

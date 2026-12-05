@@ -97,9 +97,13 @@ impl ScreenContext for WindowsContext {
 struct WgcCapture;
 
 impl CaptureBackend for WgcCapture {
-    fn open(&mut self, display: DisplayHandle) -> Result<Box<dyn FrameSource>, PlatformFault> {
+    fn open(
+        &mut self,
+        display: DisplayHandle,
+        device_name: &str,
+    ) -> Result<Box<dyn FrameSource>, PlatformFault> {
         let handle = MonitorHandle::from_raw(display.0 as usize);
-        MonitorCapturer::new(handle)
+        MonitorCapturer::new(handle, device_name)
             .map(|capturer| Box::new(WgcFrames(capturer)) as Box<dyn FrameSource>)
             .map_err(|error| fault(&error))
     }

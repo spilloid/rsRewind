@@ -35,6 +35,7 @@ impl Picks {
             self.items.insert(key, entry.clone());
         }
         self.anchor = Some(entry.clone());
+        self.truncated = false;
     }
 
     pub fn clear(&mut self) {

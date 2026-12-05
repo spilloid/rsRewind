@@ -34,6 +34,8 @@ pub enum Health {
     PrivacyExcluded,
     /// Frames are captured, but writing them fails (a full disk, an unwritable data folder).
     StorageFailing,
+    /// Every detected display is explicitly opted out. Expected.
+    DisplaysExcluded,
     /// A code this build does not know.
     Other(u64),
 }
@@ -49,6 +51,7 @@ impl Health {
             Self::Idle => 5,
             Self::PrivacyExcluded => 6,
             Self::StorageFailing => 7,
+            Self::DisplaysExcluded => 8,
             Self::Other(code) => code,
         }
     }
@@ -63,6 +66,7 @@ impl Health {
             5 => Self::Idle,
             6 => Self::PrivacyExcluded,
             7 => Self::StorageFailing,
+            8 => Self::DisplaysExcluded,
             other => Self::Other(other),
         }
     }
@@ -78,6 +82,7 @@ impl Health {
             Self::Idle => "idle",
             Self::PrivacyExcluded => "privacy_excluded",
             Self::StorageFailing => "storage_failing",
+            Self::DisplaysExcluded => "displays_excluded",
             Self::Other(_) => "unknown",
         }
     }
@@ -93,13 +98,17 @@ impl Health {
             Self::Idle => "you are idle",
             Self::PrivacyExcluded => "an excluded window is on every screen",
             Self::StorageFailing => "saving to disk is failing (disk full?)",
+            Self::DisplaysExcluded => "all detected displays are excluded in config.toml",
             Self::Other(_) => "unrecognised condition",
         }
     }
 
     /// A problem the user should act on, as opposed to an expected pause in saving.
     pub fn is_fault(self) -> bool {
-        !matches!(self, Self::Saving | Self::Idle | Self::PrivacyExcluded)
+        !matches!(
+            self,
+            Self::Saving | Self::Idle | Self::PrivacyExcluded | Self::DisplaysExcluded
+        )
     }
 }
 
@@ -124,6 +133,7 @@ pub fn from_counters(
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TickFacts {
     pub monitors: usize,
+    pub excluded_displays: usize,
     pub window_list_unknown: bool,
     pub idle_unknown: bool,
     pub idle: bool,
@@ -145,7 +155,11 @@ pub const PERSIST_FAILING_AFTER: u64 = 2;
 /// most fundamental reason wins.
 pub fn classify(t: &TickFacts) -> Health {
     if t.monitors == 0 {
-        return Health::NoDisplays;
+        return if t.excluded_displays == 0 {
+            Health::NoDisplays
+        } else {
+            Health::DisplaysExcluded
+        };
     }
     if t.saving > 0 {
         // Handed to the persist thread is not saved: a full disk fails every write.
@@ -262,6 +276,7 @@ mod tests {
             Health::Idle,
             Health::PrivacyExcluded,
             Health::StorageFailing,
+            Health::DisplaysExcluded,
         ] {
             assert_eq!(Health::from_code(h.code()), h);
         }
@@ -269,6 +284,7 @@ mod tests {
         assert_eq!(Health::Other(99).code(), 99);
         assert!(Health::Other(99).is_fault());
         assert!(!Health::Idle.is_fault());
+        assert!(!Health::DisplaysExcluded.is_fault());
     }
 
     #[test]

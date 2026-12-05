@@ -1,5 +1,6 @@
 //! Exports of selected moments: one picture (clipboard, PNG) or a silent clip (GIF, and WebM when an
-//! `ffmpeg` executable is on PATH). See `docs/design/marks-keyframes.md` §"Exports".
+//! `ffmpeg` executable is on PATH). On macOS, the window can also copy a GIF from memory.
+//! See `docs/design/marks-keyframes.md` §"Exports".
 //!
 //! Everything here runs on an export thread of the window's own process, never on the UI thread and
 //! never in the recorder: pictures are read through `rsrewind-query`'s [`MediaReader`] (no
@@ -290,15 +291,8 @@ pub fn clip(
         }
         (_, ffmpeg) => ffmpeg,
     };
-    if frames.len() > MAX_CLIP_FRAMES || frames.len() < 2 {
-        check_clip(frames.len(), (2, 2))?;
-    }
-    progress.start(frames.len());
     let started = std::time::Instant::now();
-    let first = pictures.load(&frames[0])?;
-    let canvas = fit(first.width, first.height, max_dim);
-    check_clip(frames.len(), canvas)?;
-    let delays = delays_ms(&frames.iter().map(|f| f.at.0).collect::<Vec<_>>());
+    let (first, canvas, delays) = prepare_clip(pictures, frames, max_dim, progress)?;
     let (mut reserved, file) = reserve(dir, &stem(frames[0].at, frames.len()), format.extension())?;
     match format {
         ClipFormat::Gif => write_gif(pictures, frames, first, canvas, &delays, file, progress)?,
@@ -331,13 +325,72 @@ pub fn clip(
     Ok(path)
 }
 
+type ClipSetup = (Bgra, (u32, u32), Vec<i64>);
+
+fn prepare_clip(
+    pictures: &impl Pictures,
+    frames: &[Frame],
+    max_dim: u32,
+    progress: &Progress,
+) -> Result<ClipSetup, String> {
+    check_clip(frames.len(), (2, 2))?;
+    progress.check()?;
+    progress.start(frames.len());
+    let first = pictures.load(&frames[0])?;
+    let canvas = fit(first.width, first.height, max_dim);
+    check_clip(frames.len(), canvas)?;
+    let delays = delays_ms(&frames.iter().map(|f| f.at.0).collect::<Vec<_>>());
+    Ok((first, canvas, delays))
+}
+
+// Limit encoded bytes as they are written. File exports stream directly to disk.
+const MAX_CLIPBOARD_BYTES: usize = 16 * 1024 * 1024;
+
+struct GifBuffer(Vec<u8>);
+
+impl Write for GifBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > MAX_CLIPBOARD_BYTES - self.0.len() {
+            return Err(std::io::Error::other(
+                "GIF exceeds the 16 MiB clipboard limit. Select fewer moments or a smaller clip size.",
+            ));
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+pub fn clipboard_gif(
+    pictures: &impl Pictures,
+    frames: &[Frame],
+    max_dim: u32,
+    progress: &Progress,
+) -> Result<Vec<u8>, String> {
+    let (first, canvas, delays) = prepare_clip(pictures, frames, max_dim, progress)?;
+    let mut output = GifBuffer(Vec::new());
+    write_gif(
+        pictures,
+        frames,
+        first,
+        canvas,
+        &delays,
+        &mut output,
+        progress,
+    )?;
+    Ok(output.0)
+}
+
 fn write_gif(
     pictures: &impl Pictures,
     frames: &[Frame],
     first: Bgra,
     canvas: (u32, u32),
     delays: &[i64],
-    file: std::fs::File,
+    file: impl Write,
     progress: &Progress,
 ) -> Result<(), String> {
     let (w, h) = (
@@ -809,6 +862,39 @@ mod tests {
             .filter_map(|e| e.ok())
             .collect();
         assert_eq!(names.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_clipboard_gif_has_every_frame_with_real_timing() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (fake, mut frames) = fixture(3, 500);
+        frames[2].at.0 += 5_000;
+        let progress = Progress::default();
+        let bytes = clipboard_gif(&fake, &frames, 32, &progress)?;
+        assert_eq!(progress.get(), (3, 3));
+        let mut decoder = gif::DecodeOptions::new().read_info(std::io::Cursor::new(&bytes))?;
+        assert_eq!((decoder.width(), decoder.height()), (32, 20));
+        assert_eq!(decoder.repeat(), gif::Repeat::Infinite);
+        let mut delays = Vec::new();
+        while let Some(frame) = decoder.read_next_frame()? {
+            delays.push(frame.delay);
+        }
+        assert_eq!(delays, [50, 150, 150]);
+        assert_eq!(bytes.last().copied(), Some(0x3b), "GIF trailer");
+        Ok(())
+    }
+
+    #[test]
+    fn the_clipboard_buffer_rejects_writes_over_its_limit() -> std::io::Result<()> {
+        let mut output = GifBuffer(vec![0; MAX_CLIPBOARD_BYTES - 1]);
+        output.write_all(&[1])?;
+        let err = output.write_all(&[2]).err().ok_or_else(|| {
+            std::io::Error::other("expected an oversized clipboard GIF to be rejected")
+        })?;
+        assert!(err.to_string().contains("16 MiB"));
+        assert_eq!(output.0.len(), MAX_CLIPBOARD_BYTES);
+        assert_eq!(output.0.last().copied(), Some(1));
         Ok(())
     }
 

@@ -6,6 +6,38 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
+This prerelease adds display-by-display recording controls, timeline clips you can copy on macOS,
+and a native Intel Mac preview alongside the Apple Silicon, Windows and Linux downloads.
+
+### Added
+
+- All active displays are included by default. Use `rsrewind doctor` to find display IDs and add
+  the IDs to skip to `[capture].excluded_displays` in `config.toml`. Restart recording to apply
+  changes. Excluded displays are skipped before a capture source opens.
+- Shift-drag the timeline strip in either direction to select a time range. On macOS, press
+  Command+C or Control+C with multiple moments selected to copy an animated GIF. The export panel
+  also offers Copy GIF and Save GIF. Copying uses the selected clip size and accepts GIFs up to 16 MiB.
+- The Intel Mac preview is a native x86-64 disk image for macOS 14 or later. Choose the disk image
+  matching your Mac and verify it against the release checksums.
+
+### Known issues
+
+- The two-physical-display recording and opt-out checklist is pending on a signed-in Mac. Automated
+  coverage uses synthetic displays. See the [Mac checklist](https://github.com/spilloid/rsRewind/blob/v0.2.1/docs/macos.md#real-mac-checklist).
+- GIF clipboard tests use a private pasteboard with synthetic frames. Paste behavior depends on the
+  destination app's GIF support. Windows and Linux offer GIF file export and still-image copy.
+- Both macOS packages are ad-hoc signed. Opening the app may require Gatekeeper approval. The Intel
+  package is a preview, and the [known recorder privacy issues](https://github.com/spilloid/rsRewind/issues/12)
+  and unencrypted history still apply.
+
+### Upgrade notes
+
+- Stop recording before replacing the executable or app, then restart it. Keep the existing data
+  folder to preserve history and configuration. The new display setting defaults to an empty list.
+- A saved or copied clip can persist outside your history after `forget` or retention.
+
 ## [0.2.0] - 2026-10-30
 
 Hardening toward 1.0. Recording no longer stops after a forget, a full disk is reported instead

@@ -60,7 +60,11 @@ pub trait FrameSource {
 
 /// Opens a [`FrameSource`] per display.
 pub trait CaptureBackend {
-    fn open(&mut self, display: DisplayHandle) -> Result<Box<dyn FrameSource>, PlatformFault>;
+    fn open(
+        &mut self,
+        display: DisplayHandle,
+        device_name: &str,
+    ) -> Result<Box<dyn FrameSource>, PlatformFault>;
 }
 
 /// Displays, focus and visible windows: what privacy decisions and attribution are made over.
