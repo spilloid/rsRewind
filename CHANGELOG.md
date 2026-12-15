@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
+### Security
+
+- Updated the embedded SQLite library used for recording storage, timeline queries and backups. This prerelease also includes the display controls and clip export changes documented in 0.2.1.
+
+### Upgrade notes
+
+- Stop recording before upgrading. Back up the complete store with the application stopped and keep the database and its journal files together. No schema changes are introduced by this dependency update.
+- Restore only backups that you trust. Check an existing session and a timeline query before resuming normal capture.
+
+### Known issues
+
+- Recording history remains unencrypted at rest. The existing platform and privacy limitations still apply. Use a test session when checking the prerelease.
+
 ## [0.2.1] - 2026-12-05
 
 This prerelease adds display-by-display recording controls, timeline clips you can copy on macOS,

@@ -1883,9 +1883,9 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.38.2"
+version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
+checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
 dependencies = [
  "cc",
  "pkg-config",
@@ -2946,7 +2946,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-capture"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "rsrewind-core",
  "serde",
@@ -2961,7 +2961,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "serde",
@@ -3002,7 +3002,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-daemon"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "rsrewind-capture",
@@ -3021,7 +3021,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-mcp"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "rsrewind-core",
@@ -3035,7 +3035,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-ocr"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "png",
  "rsrewind-core",
@@ -3047,7 +3047,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-query"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "ab_glyph",
  "chrono",
@@ -3064,7 +3064,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-segment"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3075,7 +3075,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-storage"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "getrandom 0.3.4",
@@ -3092,7 +3092,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-tray"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "ksni",
@@ -3106,7 +3106,7 @@ dependencies = [
 
 [[package]]
 name = "rsrewind-ui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3127,9 +3127,9 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.40.2"
+version = "0.41.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
+checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
 dependencies = [
  "bitflags 2.13.2",
  "fallible-iterator",
