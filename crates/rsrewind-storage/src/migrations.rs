@@ -209,7 +209,8 @@ fn backup_database(conn: &Connection, data: &DataDir, from: u32) -> Result<PathB
             }
         }
     };
-    if let Err(error) = conn.backup(rusqlite::MAIN_DB, &path, None) {
+    let progress: Option<fn(rusqlite::backup::Progress)> = None;
+    if let Err(error) = conn.backup(rusqlite::MAIN_DB, &path, progress) {
         // A partial copy is worse than none: it looks like a backup but is not one.
         let _ = std::fs::remove_file(&path);
         return Err(StorageError::BackupFailed(format!(
