@@ -12,7 +12,7 @@ import sys
 import time
 import tomllib
 
-from bridge import APP, DATA, Tunnel, InvalidImage
+from bridge import APP, DATA, Tunnel
 
 HOST = Path("/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/"
             "Versions/Current/Resources/Python.app/Contents/MacOS/Python")
@@ -86,10 +86,7 @@ def main():
                    check=True)
     tunnel = Tunnel(kubectl, APP)
     try:
-        tunnel.recognize(b"check")
-        raise RuntimeError("Unexpected OCR server response")
-    except InvalidImage:
-        pass
+        tunnel.health()
     finally:
         tunnel.close()
     with sqlite3.connect((DATA / "recall.db").as_uri() + "?mode=ro", uri=True) as db:

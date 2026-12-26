@@ -236,12 +236,20 @@ class Tunnel:
         # kubectl prints a line for each new connection. Drain without a growing log.
         os.set_blocking(self.proc.stdout.fileno(), False)
 
+    def health(self):
+        # A busy worker rejects concurrent recognition with 503 but can still
+        # answer readiness checks. Never compete with live frames on upgrades.
+        self._request("GET", "/healthz", None)
+
     def recognize(self, body):
+        return self._request("POST", "/v1/ocr", body)
+
+    def _request(self, method, path, body):
         self.connect()
         self.proc.stdout.read(4096)
         client = http.client.HTTPSConnection("127.0.0.1", self.port, timeout=120, context=self.tls)
         try:
-            client.request("POST", "/v1/ocr", body, {"Content-Type": "image/webp"})
+            client.request(method, path, body, {"Content-Type": "image/webp"} if body else {})
             response = client.getresponse()
             if response.status in (413, 422):
                 raise InvalidImage
