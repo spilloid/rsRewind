@@ -3,11 +3,11 @@
   const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
   if (/android|iphone|ipad/i.test(navigator.userAgent) || (/mac/i.test(platform) && navigator.maxTouchPoints > 1)) return;
   const choices = /win/i.test(platform)
-    ? ['Download for Windows · x64', 'https://github.com/spilloid/rsRewind/releases/download/v0.2.3/rsrewind-v0.2.3-x64.msi', 'Windows 11 · x64 · v0.2.3 · signed installer']
+    ? ['Download for Windows · x64', 'https://github.com/spilloid/rsRewind/releases/download/v0.2.4/rsrewind-v0.2.4-x64.msi', 'Windows 11 · x64 · v0.2.4 · signed installer']
     : /mac/i.test(platform)
-      ? ['Choose a Mac download', 'install.html#macos', 'macOS 14+ · Apple Silicon or Intel · v0.2.3']
+      ? ['Choose a Mac download', 'install.html#macos', 'macOS 14+ · Apple Silicon or Intel · v0.2.4']
       : /linux/i.test(platform) && !/android/i.test(navigator.userAgent)
-        ? ['Download for Linux · x86-64 AppImage', 'https://github.com/spilloid/rsRewind/releases/download/v0.2.3/rsrewind-v0.2.3-linux-x86_64.AppImage', 'Linux x86-64 · v0.2.3 · recording needs KDE Plasma 6 on Wayland']
+        ? ['Download for Linux · x86-64 AppImage', 'https://github.com/spilloid/rsRewind/releases/download/v0.2.4/rsrewind-v0.2.4-linux-x86_64.AppImage', 'Linux x86-64 · v0.2.4 · recording needs KDE Plasma 6 on Wayland']
         : null;
   if (!choices) return;
   document.querySelectorAll('[data-platform-download]').forEach(link => {

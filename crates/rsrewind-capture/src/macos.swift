@@ -1,6 +1,8 @@
 import AppKit
 import ScreenCaptureKit
 import CoreGraphics
+import CoreImage
+import Metal
 
 // This bridge only reports what macOS says. Every decision about it (which windows count, when the
 // list or the session is unknown) is made in Rust, in `macos_facts.rs`, where it is unit-tested.
@@ -180,6 +182,113 @@ private final class FrameResult: @unchecked Sendable {
     }
     func get() -> (CGImage?, Int32, Int) { lock.lock(); defer { lock.unlock() }; return (image, reason, code) }
 }
+
+// Both paths render top row first, four premultiplied BGRA bytes per pixel. Keep the
+// old Core Graphics destination color space, including for color-managed displays.
+private let bgraInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+private let outputRGB = CGColorSpaceCreateDeviceRGB()
+
+private func drawCPU(_ image: CGImage, into pixels: UnsafeMutableRawPointer) -> Bool {
+    guard let ctx = CGContext(data: pixels, width: image.width, height: image.height,
+                              bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                              space: outputRGB, bitmapInfo: bgraInfo) else { return false }
+    // Replace every pixel, including transparent areas and any partial render after a GPU error.
+    ctx.setBlendMode(.copy)
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return true
+}
+
+private func drawMetal(_ image: CGImage, into pixels: UnsafeMutableRawPointer, using context: CIContext) -> Bool {
+    let target = CIRenderDestination(bitmapData: pixels, width: image.width, height: image.height,
+                                     bytesPerRow: image.width * 4, format: .BGRA8)
+    target.colorSpace = outputRGB
+    target.alphaMode = .premultiplied
+    target.isFlipped = true // Core Image's origin is the lower left. Rust expects the upper left.
+    target.isDithered = false
+    do {
+        let task = try context.startTask(toRender: CIImage(cgImage: image), to: target)
+        // Rust copies and frees this allocation immediately on return.
+        _ = try task.waitUntilCompleted()
+        return true
+    } catch {
+        return false
+    }
+}
+
+// Small, asymmetric synthetic image. Test the actual driver once before committing to
+// Metal. This never asks for screen access or reads the desktop.
+private func pixelProbe(_ context: CIContext?) -> Bool {
+    let bgra: [UInt8] = [
+        0, 0, 255, 255,    0, 255, 0, 255,     255, 0, 0, 255,
+        0, 0, 0, 0,        33, 65, 127, 128,   76, 167, 239, 255,
+    ]
+    guard let provider = CGDataProvider(data: Data(bgra) as CFData),
+          let image = CGImage(width: 3, height: 2, bitsPerComponent: 8, bitsPerPixel: 32,
+                              bytesPerRow: 12, space: outputRGB, bitmapInfo: CGBitmapInfo(rawValue: bgraInfo),
+                              provider: provider, decode: nil, shouldInterpolate: false,
+                              intent: .defaultIntent) else { return false }
+    var cpu = [UInt8](repeating: 0, count: bgra.count)
+    let drawn = cpu.withUnsafeMutableBytes { drawCPU(image, into: $0.baseAddress!) }
+    guard drawn, cpu == bgra else { return false }
+    guard let context else { return true }
+    var gpu = [UInt8](repeating: 0, count: bgra.count)
+    let rendered = gpu.withUnsafeMutableBytes { drawMetal(image, into: $0.baseAddress!, using: context) }
+    // Allow one quantization step for the GPU color-space round trip.
+    return rendered && zip(cpu, gpu).allSatisfy { abs(Int($0.0) - Int($0.1)) <= 1 }
+}
+
+private enum PixelBackend: Int32 {
+    case metal = 1, noDevice = 2, forcedCPU = 3, incompatible = 4, renderFailed = 5
+}
+
+private func metalContext() -> CIContext? {
+    guard let device = MTLCreateSystemDefaultDevice() else { return nil }
+    return CIContext(mtlDevice: device, options: [.cacheIntermediates: false, .priorityRequestLow: true])
+}
+
+private final class PixelRenderer {
+    static let shared = PixelRenderer()
+    private let lock = NSLock()
+    private var context: CIContext?
+    private var backend: PixelBackend
+
+    private init() {
+        if ProcessInfo.processInfo.environment["RSREWIND_CAPTURE_CPU"] == "1" {
+            backend = .forcedCPU
+            return
+        }
+        guard let candidate = metalContext() else {
+            backend = .noDevice
+            return
+        }
+        guard pixelProbe(candidate) else {
+            backend = .incompatible
+            return
+        }
+        context = candidate
+        backend = .metal
+    }
+
+    func draw(_ image: CGImage, into pixels: UnsafeMutableRawPointer) -> PixelBackend? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let context {
+            if drawMetal(image, into: pixels, using: context) { return .metal }
+            // Stop retrying a broken or removed GPU on every capture.
+            self.context = nil
+            backend = .renderFailed
+        }
+        return drawCPU(image, into: pixels) ? backend : nil
+    }
+}
+
+// The native test can distinguish a runner without a Metal device from a failed GPU render.
+@_cdecl("rs_capture_pixel_probe") public func probe() -> Int32 {
+    guard pixelProbe(nil) else { return -1 }
+    guard let context = metalContext() else { return 0 }
+    return pixelProbe(context) ? 1 : -2
+}
+
 // Failure codes. They must equal `macos_facts::frame_reason`; a Rust test reads these lines.
 private let FRAME_NO_PERMISSION: Int32 = 1
 private let FRAME_OS_TOO_OLD: Int32 = 2
@@ -190,7 +299,7 @@ private let FRAME_TIMEOUT: Int32 = 6
 private let FRAME_NO_IMAGE: Int32 = 7
 private let FRAME_BAD_SIZE: Int32 = 8
 private let FRAME_DRAW: Int32 = 9
-@_cdecl("rs_capture_frame") public func frame(_ id: UInt32, _ name: UnsafePointer<CChar>, _ width: UnsafeMutablePointer<UInt32>, _ height: UnsafeMutablePointer<UInt32>, _ length: UnsafeMutablePointer<Int>, _ reason: UnsafeMutablePointer<Int32>, _ osCode: UnsafeMutablePointer<Int>) -> UnsafeMutableRawPointer? {
+@_cdecl("rs_capture_frame") public func frame(_ id: UInt32, _ name: UnsafePointer<CChar>, _ width: UnsafeMutablePointer<UInt32>, _ height: UnsafeMutablePointer<UInt32>, _ length: UnsafeMutablePointer<Int>, _ reason: UnsafeMutablePointer<Int32>, _ osCode: UnsafeMutablePointer<Int>, _ backend: UnsafeMutablePointer<Int32>) -> UnsafeMutableRawPointer? {
     reason.pointee = 0
     osCode.pointee = 0
     guard #available(macOS 14.0, *) else { reason.pointee = FRAME_OS_TOO_OLD; return nil }
@@ -221,10 +330,16 @@ private let FRAME_DRAW: Int32 = 9
         osCode.pointee = code
         return nil
     }
+    guard image.width > 0, image.height > 0, image.width <= (512 * 1024 * 1024 / 4) / image.height else {
+        reason.pointee = FRAME_BAD_SIZE
+        return nil
+    }
     let bytes = image.width * image.height * 4
-    guard bytes > 0, bytes <= 512 * 1024 * 1024, let p = malloc(bytes) else { reason.pointee = FRAME_BAD_SIZE; return nil }
-    guard let ctx = CGContext(data: p, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { free(p); reason.pointee = FRAME_DRAW; return nil }
-    ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    guard let p = malloc(bytes) else { reason.pointee = FRAME_BAD_SIZE; return nil }
+    // The Rust recorder runs on a long-lived thread with no AppKit event-loop autorelease pool.
+    let selected = autoreleasepool { PixelRenderer.shared.draw(image, into: p) }
+    guard let selected else { free(p); reason.pointee = FRAME_DRAW; return nil }
+    backend.pointee = selected.rawValue
     width.pointee = UInt32(image.width); height.pointee = UInt32(image.height); length.pointee = bytes
     return p
 }

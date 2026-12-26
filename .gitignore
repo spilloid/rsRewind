@@ -4,3 +4,7 @@
 *.db-shm
 /.rsrewind-dev/
 /.claude/
+__pycache__/
+*.kubeconfig
+*.key
+*.pem

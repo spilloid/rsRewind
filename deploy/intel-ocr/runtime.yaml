@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rsrewind-intel-runtime-v1
+  namespace: rsrewind-ocr
+spec:
+  # Uses the default StorageClass. Set storageClassName for a specific provisioner.
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 4Gi

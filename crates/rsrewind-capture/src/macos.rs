@@ -9,6 +9,7 @@ use rsrewind_core::{BgraFrame, MonitorInfo};
 use serde::Deserialize;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI32, Ordering};
 unsafe extern "C" {
     fn rs_capture_permission(request: bool) -> bool;
     fn rs_capture_monitors() -> *mut c_char;
@@ -22,7 +23,10 @@ unsafe extern "C" {
         length: *mut usize,
         reason: *mut i32,
         os_code: *mut isize,
+        backend: *mut i32,
     ) -> *mut c_void;
+    #[cfg(test)]
+    fn rs_capture_pixel_probe() -> i32;
     fn rs_capture_free(p: *mut c_void);
 }
 /// Check authorization; only an explicit interactive doctor request should ask for it.
@@ -91,12 +95,29 @@ pub fn session_idle() -> Result<u64, SessionUnknown> {
 pub fn idle_millis() -> Option<u64> {
     session_idle().ok()
 }
+/// Report only the conversion path that produced a frame, once per transition.
+fn report_backend(backend: i32) {
+    static LAST: AtomicI32 = AtomicI32::new(0);
+    if LAST.swap(backend, Ordering::Relaxed) == backend {
+        return;
+    }
+    let renderer = match backend {
+        1 => "Core Image (Metal)",
+        2 => "Core Graphics (no Metal device)",
+        3 => "Core Graphics (RSREWIND_CAPTURE_CPU)",
+        4 => "Core Graphics (Metal pixel check failed)",
+        5 => "Core Graphics (Metal render failed)",
+        _ => "unknown",
+    };
+    tracing::info!(renderer, "macOS BGRA conversion");
+}
 /// One frame of display `id`. Refused, before and after the capture, unless the session is
 /// active (the lock screen must never be captured, nor a frame taken just as it appeared).
 pub fn capture(id: u32, device_name: &str) -> Result<BgraFrame, String> {
     session_idle().map_err(|why| format!("not capturing: {why}"))?;
     let device_name = CString::new(device_name).map_err(|_| "invalid macOS display name")?;
     let (mut width, mut height, mut length, mut reason, mut os_code) = (0, 0, 0, 0, 0);
+    let mut backend = 0;
     // SAFETY: the native code copies the name before returning and output pointers refer to live
     // locals for the duration of this synchronous call.
     let p = unsafe {
@@ -108,6 +129,7 @@ pub fn capture(id: u32, device_name: &str) -> Result<BgraFrame, String> {
             &mut length,
             &mut reason,
             &mut os_code,
+            &mut backend,
         )
     };
     if p.is_null() {
@@ -131,6 +153,7 @@ pub fn capture(id: u32, device_name: &str) -> Result<BgraFrame, String> {
     }
     // The session may have locked while the screenshot was taken: drop the frame, never store it.
     session_idle().map_err(|why| format!("frame discarded: {why}"))?;
+    report_backend(backend);
     Ok(BgraFrame {
         width,
         height,
@@ -140,6 +163,17 @@ pub fn capture(id: u32, device_name: &str) -> Result<BgraFrame, String> {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_bgra_orientation_channels_and_alpha() {
+        // SAFETY: no pointers or screen access. The bridge renders its own synthetic image.
+        match unsafe { super::rs_capture_pixel_probe() } {
+            1 => {}
+            0 => eprintln!("No Metal device on this host. Verified Core Graphics only."),
+            -1 => panic!("Core Graphics changed the reference BGRA pixels"),
+            _ => panic!("Metal failed to reproduce the Core Graphics BGRA pixels"),
+        }
+    }
+
     #[test]
     fn null_context_fails_closed() {
         assert!(super::decode::<Vec<super::Display>>(std::ptr::null_mut()).is_err());

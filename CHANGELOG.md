@@ -6,6 +6,37 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-26
+
+### Changed
+
+- On macOS, Core Image can use Metal to convert captured frames on the GPU.
+  The recorder falls back to CPU conversion when Metal is unavailable.
+  Apple Vision remains the default for local text recognition.
+
+### Added
+
+- The [optional Mac OCR bridge](https://github.com/spilloid/rsRewind/tree/v0.2.4/tools/homelab-ocr)
+  can send pending and future screenshots to a private Kubernetes worker.
+  Recognition results return to the existing local search index.
+- The [Intel GPU worker](https://github.com/spilloid/rsRewind/tree/v0.2.4/deploy/intel-ocr)
+  uses OpenVINO for text detection and recognition. Both the worker and the bridge
+  are separate source components. Installing the app does not enable uploads.
+
+### Known issues
+
+- The bridge sends whole screenshots, including any visible sensitive information.
+  Pausing recording leaves queued images eligible for upload. Stop the bridge separately
+  to stop transfers. Small or rotated text can be missed.
+- History remains unencrypted at rest and [known privacy gaps](https://github.com/spilloid/rsRewind/issues/12)
+  remain open. Both Mac builds are ad-hoc signed and unnotarized. Gatekeeper may ask for approval.
+
+### Upgrade notes
+
+Quit rsRewind from the tray or menu bar before replacing the app. Keep your existing data
+folder and configuration. This release requires no database migration. Reopen the app
+and verify recording with a harmless test. Local users need no server or extra setup.
+
 ## [0.2.3] - 2026-12-26
 
 The timeline now shows each recorded display in its own lane, grouped by computer.
@@ -882,5 +913,6 @@ media file).
   configured; the MSI installer is written but untested.
 - No encryption at rest: data is protected only by Windows user-account permissions.
 
-[Unreleased]: https://github.com/spilloid/rsRewind/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/spilloid/rsRewind/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/spilloid/rsRewind/releases/tag/v0.2.4
 [0.0.1]: https://github.com/spilloid/rsRewind/releases/tag/v0.0.1

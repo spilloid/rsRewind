@@ -1,8 +1,8 @@
 # rsRewind
 
-**Find anything you saw.** rsRewind records what changes on your screen, reads the words on it, and lets you search and rewind your own history. It runs entirely on your computer: no account, no cloud, no telemetry, no server.
+**Find anything you saw.** rsRewind records what changes on your screen, reads the words on it, and lets you search and rewind your own history. Recording, text recognition and search run on your computer by default. No account or server is required.
 
-**Current release: v0.2.3** · [Get rsRewind](https://spilloid.github.io/rsRewind/install.html) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
+**Current release: v0.2.4** · [Get rsRewind](https://spilloid.github.io/rsRewind/install.html) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
 
 ![rsRewind displaying synthetic history in the rewind window](site/img/room-dark.png)
 
@@ -10,11 +10,11 @@
 
 ## Why rsRewind
 
-- **Local-first, by construction.** No network code in the recording path, no listening socket, no cloud component. Your history is a SQLite database and WebP screenshots in a folder you own.
+- **Local-first, by construction.** The recorder runs offline. A separate [optional Mac OCR bridge](tools/homelab-ocr/README.md) can send pending and future screenshots to a private Kubernetes worker. Your history is a SQLite database and WebP screenshots in a folder you own.
 - **Private by design.** Exclusion rules are checked *before* anything is written, and a whole monitor is skipped while any excluded window is visible on it. Where a platform cannot provide that information, rsRewind does not record. The recorder's state is always visible (`rsrewind status`, the icon next to the clock); there is no hidden mode.
 - **Records change, not time.** About once a second per monitor it checks whether the screen changed meaningfully; an unchanged screen extends the current moment instead of storing another identical screenshot.
 - **Display controls.** rsRewind includes all active displays by default. The timeline shows each recorded display in its own lane, grouped by computer. Run `rsrewind doctor` for display IDs and [exclude specific displays in `config.toml`](docs/cli.md#choose-which-displays-to-record).
-- **Reads what it sees, on device.** Text recognition uses the engine your platform already has (Windows.Media.Ocr, Apple Vision, Tesseract) and feeds a full-text index you can search.
+- **Search on your computer.** Local text recognition uses Windows.Media.Ocr, Apple Vision or Tesseract. The [optional Intel GPU worker](deploy/intel-ocr/README.md) uses OpenVINO and returns results to the same local index. The worker and Mac bridge are available separately as source.
 - **You decide what to keep.** Defaults keep 90 days with a 50 GB soft limit. Pause, resume, forget the last ten minutes or hour in two clicks, set retention and exclusions in one `config.toml`.
 - **One Rust executable.** `rsrewind` runs the recorder, the window, the tray or menu-bar icon, the command line and an optional MCP server. No browser runtime. MIT licensed.
 
@@ -23,7 +23,7 @@
 | Platform | What you get |
 |---|---|
 | **Windows 11 · x64** | [Signed per-user installer or portable ZIP](https://spilloid.github.io/rsRewind/install.html#windows). Capture with Windows.Graphics.Capture, OCR with Windows.Media.Ocr, a notification-area icon, start-at-login from the installer. Windows 10 is unverified. |
-| **macOS 14+ · Apple Silicon and Intel** | [Choose a native Mac disk image](https://spilloid.github.io/rsRewind/install.html#macos). ScreenCaptureKit recording, Apple Vision text recognition, a menu-bar item, and login startup through a per-user LaunchAgent. Ad-hoc signed. Gatekeeper may ask for approval. [Mac reference](docs/macos.md). |
+| **macOS 14+ · Apple Silicon and Intel** | [Choose a native Mac disk image](https://spilloid.github.io/rsRewind/install.html#macos). ScreenCaptureKit recording, Core Image frame conversion with Metal and a CPU fallback, Apple Vision text recognition, a menu-bar item and login startup through a per-user LaunchAgent. Ad-hoc signed. Gatekeeper may ask for approval. [Mac reference](docs/macos.md). |
 | **Linux · x86-64** | [AppImage or tarball](https://spilloid.github.io/rsRewind/install.html#linux). Recording requires KDE Plasma 6 on Wayland (KWin provides screenshots and the window list); install Tesseract for text search. Other desktops can run the window and import history. |
 
 This release includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MSI are Authenticode-signed.

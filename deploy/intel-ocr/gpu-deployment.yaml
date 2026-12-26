@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rsrewind-ocr
+spec:
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: ocr-gpu.example.invalid
+      securityContext:
+        supplementalGroups: [109]  # Example only. Set the render GID for your GPU node.
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: ocr
+          image: docker.io/library/python@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
+          command: [python3, -I, -B, /gpu/server.py]
+          env:
+            - {name: OCL_ICD_VENDORS, value: /work/rootfs/etc/OpenCL/vendors}
+            - {name: LD_LIBRARY_PATH, value: "/work/rootfs/usr/lib/x86_64-linux-gnu:/work/rootfs/lib/x86_64-linux-gnu"}
+            - {name: OMP_NUM_THREADS, value: "1"}
+            - {name: OPENBLAS_NUM_THREADS, value: "1"}
+            - {name: OPENVINO_TELEMETRY_DISABLED, value: "1"}
+          resources:
+            requests:
+              cpu: 500m
+              memory: 768Mi
+              gpu.intel.com/i915: 1
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              gpu.intel.com/i915: 1
+          startupProbe:
+            exec:
+              command: [python3, -I, -B, /gpu/server.py, --check]
+            timeoutSeconds: 8
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command: [python3, -I, -B, /gpu/server.py, --check]
+          volumeMounts:
+            - name: gpu
+              mountPath: /gpu
+              readOnly: true
+            - name: runtime
+              mountPath: /work
+              readOnly: true
+      volumes:
+        - name: gpu
+          configMap:
+            name: rsrewind-intel-code
+        - name: runtime
+          persistentVolumeClaim:
+            claimName: rsrewind-intel-runtime-v1
+            readOnly: true
+        - name: temp
+          emptyDir:
+            sizeLimit: 256Mi
