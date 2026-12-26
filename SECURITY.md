@@ -41,5 +41,5 @@ or write outside `%LOCALAPPDATA%\rsRewind`) — both are treated as high-priorit
 directly against this project's core promise.
 
 There is currently no dedicated security-contact email or bug-bounty program; this is a small,
-early-stage open-source project (see `README.md`'s pre-release status), and reports are triaged
+early-stage open-source project, and reports are triaged
 by whoever is maintaining it at the time.

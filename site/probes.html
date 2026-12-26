@@ -35,7 +35,7 @@
 <pre><code>schtasks /create /tn "rsRewind export" /sc hourly /tr "\"%LOCALAPPDATA%\Programs\rsRewind\rsrewind.exe\" export"</code></pre></li>
     <li><strong>Move the files</strong> to the main PC however you like, for example <code>robocopy "%LOCALAPPDATA%\rsRewind\outbox" \\main-pc\rsrewind-inbox</code>. Copying a file again later is harmless.</li>
     <li><strong>On the main PC:</strong> <code>rsrewind import \\main-pc\rsrewind-inbox</code>. Each probe gets its own store under <code>sources\&lt;id&gt;</code>; <code>rsrewind sources</code> lists them.</li>
-    <li><strong>Look.</strong> <code>rsrewind ui</code> shows every machine as its own lane, and search covers all of them.</li>
+    <li><strong>Look.</strong> <code>rsrewind ui</code> groups display lanes by computer, and search covers all of them.</li>
   </ol>
 </section>
 

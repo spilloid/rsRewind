@@ -1,38 +1,17 @@
 # Roadmap
 
-> **Note on the MVP bootstrap.** The first implementation push (branch `feat/mvp-bootstrap`,
-> see `docs/mvp-contract.md`) deliberately pulled pieces of v0.2 (Memory), v0.3 (Reading) and
-> v0.4 (Recall) forward into one vertical slice — capture, storage, OCR and search were specified
-> and are being implemented together rather than strictly in the version order below, so that the
-> first working version is a genuinely usable (if minimal) recorder rather than a sequence of
-> non-functional stubs. The version numbers and acceptance criteria below describe the
-> **product's** intended shape; they are not a literal claim that v0.1 ships before anything
-> from v0.2 exists in the codebase.
->
-> ### Status after bootstrap
->
-> *Filled in by the orchestrator after reconciling this document against the actual state of
-> each crate once the parallel implementation workstreams land. Do not treat the table below as
-> current status — it is placeholder structure for that reconciliation.*
->
-> | Area | Status | Notes |
-> |---|---|---|
-> | `rsrewind-core` (domain types, config, privacy rules, paths) | TODO | |
-> | `rsrewind-capture` (monitors, change detection, foreground/privacy context) | TODO | |
-> | `rsrewind-storage` (schema, migrations, backup-before-migrate, media I/O) | TODO | |
-> | `rsrewind-ocr` (Windows.Media.Ocr wrapper) | TODO | |
-> | `rsrewind-query` (safe FTS5 search, timeline) | TODO | |
-> | `rsrewind-daemon` (threading model, control/status, retention) | TODO | |
-> | `rsrewind-cli` (subcommands) | TODO | |
-> | `rsrewind-ui` (WinUI 3 UI) | TODO | |
-> | v0.1.0 acceptance criterion (8-hour session, no uncontrolled growth or catastrophic failure) | TODO — not yet run | |
+## What shipped in 0.2.3
 
-> ### Probe and central instance (cross-cutting)
->
-> Not tied to a version number. Stage 1 (sealed segments, `export`/`import`/`sources`, per-source
-> replica stores) is built; later stages (history facade in `rsrewind-query`, probe
-> authentication, optional built-in transport, tombstones) are in `docs/design/distributed.md`
-> §6. It must not delay the v0.9 hardening work: it adds no recorder behaviour.
+- The timeline groups display lanes by computer. A long, unchanged observation stays in view
+  while another screen changes. Search opens the matching screen even on simultaneous captures.
+- All active displays are recorded by default. [Display exclusions](docs/cli.md#choose-which-displays-to-record)
+  take effect after restarting the recorder. [Two-display Mac acceptance](docs/macos.md#real-mac-checklist)
+  remains open.
+- Manual export and import and the shared history reader are available. Authenticated transfer
+  and remote deletion remain [design work](docs/design/distributed.md).
+
+The milestones below group work by theme. See the [changelog](CHANGELOG.md) for the release
+history and [platform checks](docs/platform-parity.md) for what has been tested.
 
 ## v0.1.0 — Eyes
 
@@ -52,8 +31,7 @@ growth and without catastrophic capture failure (the daemon does not crash, does
 without bound, and does not stop producing new visual states partway through).
 **Status (2026-10-11): TODO, not yet run.**
 
-Also in v0.1.0 (decided 2026-10-11; built on `claude/nifty-einstein-dd0bhh`, review pending; design in
-`docs/design/marks-keyframes.md`):
+See the [navigation design](docs/design/marks-keyframes.md) for details.
 
 - **Marks**: mark a moment with an optional label, list/rename/delete, step between them;
   `rsrewind mark`; schema v2 with backup-before-migrate; local to the data folder, never exported.
@@ -124,7 +102,6 @@ Storage stays bounded and efficient at real-world retention windows.
 
 Richer context around each observation.
 
-- Multi-monitor timeline correlation (what was on *every* screen at a given moment, not just one).
 - Session/window-switch context (what you were doing immediately before and after a given
   moment).
 - Groundwork for future evidence kinds beyond screenshots on the same event timeline (see
@@ -145,12 +122,12 @@ Search understands meaning, not just exact text.
 
 Make it trustworthy enough to recommend.
 
-- Full WinUI 3 desktop UI, reading only through `rsrewind-query`.
+- Full Iced and wgpu desktop UI, reading only through `rsrewind-query`.
 - `rsrewind doctor` covering the realistic failure modes found so far (missing OCR language pack,
   schema drift, orphaned media files, disk pressure).
 - Signed binaries and a signed, tested MSI installer (see `docs/installer.md`,
   `.github/workflows/release.yml`).
-- CI/CD release pipeline producing a verifiable, prerelease-then-promoted GitHub Release.
+- CI/CD release pipeline producing a verifiable, checksummed GitHub Release.
 - Documented architecture and privacy model kept in sync with the shipped behavior (`ARCHITECTURE.md`,
   `PRIVACY.md`, per `docs/standards.md`'s STD-003 adoption).
 
@@ -163,7 +140,7 @@ Everything above, proven together:
 - OCR over captured screenshots.
 - Full-text search, with time/app/title filtering.
 - Timeline browsing of recorded history.
-- A native WinUI 3 desktop UI.
+- A native Iced and wgpu desktop UI.
 - Privacy exclusions (process and title rules), checked before anything is persisted.
 - Pause (indefinite and timed), always visible in `status`, no stealth mode.
 - Delete-recent.

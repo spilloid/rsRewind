@@ -1,5 +1,5 @@
 //! The application side of the full-window image viewer: opening it from the room or the detail
-//! pane, decoding the full-resolution picture off the UI thread, stepping through one lane, and
+//! pane, decoding the full-resolution picture off the UI thread, stepping through one source, and
 //! drawing its header and hints. The view math lives in `crate::viewer::model`.
 //!
 //! Memory: the viewer holds at most one full-resolution picture (reduced to fit
@@ -7,7 +7,7 @@
 //! aborts a decode still in flight, so the decoder skips it; the GPU frees a full-resolution
 //! texture on the frame it leaves the screen.
 
-use super::{App, Message, format_time, source_name};
+use super::{App, Message, format_time};
 use crate::style::{MONO, Tokens};
 use crate::thumb::Bgra;
 use crate::timeline::FrameKey;
@@ -238,7 +238,7 @@ impl App {
         Task::none()
     }
 
-    /// Asks for the neighbouring moment in the open picture's lane.
+    /// Asks for the neighbouring moment in the open picture's source.
     pub(super) fn viewer_step(&mut self, forward: bool) -> Task<Message> {
         let Some(v) = self.viewer.as_mut() else {
             return Task::none();
@@ -280,9 +280,9 @@ impl App {
             .find(|e| (e.source, e.visual_state_id) != current)
         else {
             v.notice = Some(if forward {
-                "This is the latest moment in this lane."
+                "This is the latest moment on this computer."
             } else {
-                "This is the earliest moment in this lane."
+                "This is the earliest moment on this computer."
             });
             return Task::none();
         };
@@ -383,11 +383,10 @@ impl App {
         .width(Fill)
         .height(Fill);
 
-        let source = self
-            .sources
-            .iter()
-            .find(|s| s.source == v.frame.0)
-            .map_or_else(|| "unknown source".into(), source_name);
+        let source = self.display_label(
+            v.frame.0,
+            v.detail.as_ref().and_then(|d| d.monitor.as_deref()),
+        );
         let title = v.detail.as_ref().map_or_else(String::new, |d| {
             super::app_and_window(d.application.as_deref(), d.window_title.as_deref())
         });
@@ -462,7 +461,7 @@ impl App {
         let footer = row![
             text(status).size(12).color(t.text_2),
             space::horizontal(),
-            text("Esc close  ·  ← → earlier / later in this lane  ·  scroll zoom, drag pan  ·  double-click or 1 / 0: 100% / fit")
+            text("Esc close  ·  ← → earlier / later on this computer  ·  scroll zoom, drag pan  ·  double-click or 1 / 0: 100% / fit")
                 .size(12)
                 .color(t.text_3),
         ]

@@ -2,7 +2,7 @@
 //!
 //! Time runs into the screen. The camera stands at a moment (`cursor`); a moment recorded before
 //! it sits deeper in the room, smaller and dimmer, and one recorded just after it is drifting past
-//! the camera and fading out. Each source has its own lane, side by side. Depth is
+//! the camera and fading out. Each display has its own lane, side by side. Depth is
 //! logarithmic in elapsed time, so the last minute is spread out and last week is compressed into
 //! the back: recorded history is bursty, and a linear depth would show either one card or a wall.
 //!
@@ -135,7 +135,7 @@ impl Camera {
         }
         let ahead = start - self.cursor;
         let limit = self.ahead_ms();
-        (ahead <= limit).then(|| -Z_AHEAD * (ahead / limit) as f32)
+        (ahead <= limit).then_some(-Z_AHEAD * (ahead / limit) as f32)
     }
 
     /// Lays out `cards` in `lanes` lanes on a `width` x `height` viewport: culled (too deep,

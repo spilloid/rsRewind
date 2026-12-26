@@ -6,6 +6,29 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-26
+
+The timeline now shows each recorded display in its own lane, grouped by computer.
+
+### Fixed
+
+- Screens recorded at the same time no longer hide each other. Clicking a card or opening a
+  search result keeps that picture selected when the timeline settles.
+- A busy display can no longer fill the whole page ahead of the cursor. The viewer also loads
+  older observations that still cover the selected time on a quiet screen.
+
+### Known issues
+
+- Physical two-display capture and opt-out checks are still pending on macOS. Both Mac builds
+  are ad-hoc signed and unnotarized. Gatekeeper may require approval.
+- History is unencrypted at rest. [Known privacy issues](https://github.com/spilloid/rsRewind/issues/12)
+  remain open. Time-range exports can include pictures from multiple displays.
+
+### Upgrade notes
+
+Stop recording before replacing the app. Keep the existing data folder and configuration.
+There is no schema change. Restart the recorder after upgrading.
+
 ## [0.2.2] - 2026-12-15
 
 ### Security

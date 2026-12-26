@@ -365,7 +365,7 @@ queue. Replies come back as futures awaited by Iced `Task`s, so the UI thread ne
 
 **Rewind viewport.** A custom `iced::widget::shader` widget. `timeline::model` is pure, unit-tested
 math: a camera at a moment, depth logarithmic in elapsed time (the last minute is spread out, last
-week compressed into the back), one lane per source, perspective scale, culling (too deep, passed,
+week compressed into the back), one lane per (source, display) pair, perspective scale, culling (too deep, passed,
 off-screen, at most 180 cards, nearest kept), back-to-front order, hit testing and scrub/zoom.
 `timeline::gpu` draws rounded, bordered quads with an SDF shader, textured with mip-mapped
 thumbnails from a GPU texture LRU bounded at 128 MB (on-screen textures are never evicted); decoded
@@ -518,7 +518,7 @@ functionality.
 
 ## macOS platform (2026-10-10; status refreshed 2026-10-11)
 
-**macOS backend** (`rsrewind-daemon/src/macos_platform.rs`, since 0.0.7; macOS 14+ on Apple Silicon and Intel preview).
+**macOS backend** (`rsrewind-daemon/src/macos_platform.rs`, since 0.0.7; macOS 14+ on Apple Silicon and Intel).
 Native Apple APIs sit behind the same recorder platform seam as Windows and Plasma; the Swift
 bridges (`rsrewind-capture/src/macos.swift`, `rsrewind-ocr/src/macos.swift`,
 `rsrewind-tray/native/Tray.swift`) are compiled into static archives by the crates' build scripts

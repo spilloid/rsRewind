@@ -1,7 +1,7 @@
 //! The rsRewind window: search bar, source filter, results, the rewind room, and the detail pane.
 //!
 //! Search is navigation into time (`docs/design/brief.md`): picking a result cues the room to the
-//! moment the text was on screen, in its source's lane, and opens that moment in the detail pane.
+//! moment the text was on screen, in its display's lane, and opens that moment in the detail pane.
 //! Every query runs on the history worker; the update loop only sends questions and applies
 //! answers, so the window stays responsive whatever SQLite is doing.
 
@@ -96,7 +96,6 @@ pub enum Message {
     Thumb(FrameKey, FrameAnswer),
     Timeline(timeline::Event),
     Cue(usize),
-    Cued(u64, Answer),
     Detail(u64, Answer),
     DetailPicture(u64, FrameKey, FrameAnswer),
     Step(bool),
@@ -238,8 +237,8 @@ pub struct App {
     sources: Vec<SourceInfo>,
     problems: Vec<SourceProblem>,
     sources_loaded: bool,
-    /// Lane position of each source on screen; only the sources the filter admits.
-    lanes: HashMap<Option<SourceId>, usize>,
+    /// Each recorded display belongs to exactly one source, even if names repeat.
+    lanes: Vec<(Option<SourceId>, Option<String>)>,
     /// Accent of each source, by its place in the full list (stable across filters).
     accents: HashMap<Option<SourceId>, usize>,
     filter: SourceFilter,
@@ -283,7 +282,6 @@ pub struct App {
     detail_seq: u64,
     detail: Option<VisualDetail>,
     detail_picture: Option<(FrameKey, image::Handle)>,
-    cue_seq: u64,
 
     /// The user's marks, oldest first, and the panel that lists them.
     marks: Vec<Mark>,
@@ -361,7 +359,7 @@ impl App {
             sources: Vec::new(),
             problems: Vec::new(),
             sources_loaded: false,
-            lanes: HashMap::new(),
+            lanes: Vec::new(),
             accents: HashMap::new(),
             filter: SourceFilter::All,
             query: String::new(),
@@ -393,7 +391,6 @@ impl App {
             detail_seq: 0,
             detail: None,
             detail_picture: None,
-            cue_seq: 0,
             marks: Vec::new(),
             mark_times: Vec::new(),
             marks_seq: 0,
@@ -526,6 +523,9 @@ impl App {
             Message::Filter(filter) => {
                 if self.filter != filter {
                     self.clear_picks();
+                    self.moments.clear();
+                    self.lanes.clear();
+                    self.hovered = None;
                 }
                 self.filter = filter;
                 self.fit_bounds();
@@ -738,39 +738,10 @@ impl App {
                     at: hit.timestamp,
                 });
                 self.cue_to(hit.timestamp.0 as f64);
-                self.cue_seq += 1;
-                let seq = self.cue_seq;
                 Task::batch([
-                    self.ask(
-                        Ask::At {
-                            at: hit.timestamp,
-                            filter: SourceFilter::only(hit.source),
-                        },
-                        move |a| Message::Cued(seq, a),
-                    ),
                     self.open_detail(frame, hit.media_path.clone()),
                     self.refresh_window(true),
                 ])
-            }
-            Message::Cued(seq, answer) => {
-                if seq != self.cue_seq {
-                    return Task::none();
-                }
-                // The observation covering the hit's moment: aim the camera at its exact start.
-                if let Answer::At(Some(entry)) = answer
-                    && self
-                        .selection
-                        .as_ref()
-                        .is_some_and(|s| s.frame == (entry.source, entry.visual_state_id))
-                {
-                    let target = entry.started_at.0 as f64;
-                    if let Some(cue) = self.cue.as_mut() {
-                        cue.to = target;
-                    } else {
-                        self.camera.cursor = target;
-                    }
-                }
-                Task::none()
             }
             Message::Detail(seq, answer) => {
                 if seq == self.detail_seq
@@ -1153,15 +1124,8 @@ impl App {
         self.accents.get(&source).copied().unwrap_or(0)
     }
 
-    /// Lanes and scrub bounds for the sources the filter admits.
+    /// Scrub bounds for the sources the filter admits.
     fn fit_bounds(&mut self) {
-        self.lanes = self
-            .sources
-            .iter()
-            .filter(|s| self.filter.admits(s.source))
-            .enumerate()
-            .map(|(lane, s)| (s.source, lane))
-            .collect();
         let admitted = self.sources.iter().filter(|s| self.filter.admits(s.source));
         let first = admitted.clone().filter_map(|s| s.first).min();
         let last = admitted.filter_map(|s| s.last).max();
@@ -1205,8 +1169,8 @@ impl App {
         };
         gaps.into_iter()
             .map(|g| {
-                let who = if self.lanes.len() > 1 {
-                    format!("{} · ", self.lane_label(g.source))
+                let who = if self.filter == SourceFilter::All && self.sources.len() > 1 {
+                    format!("{} · ", self.source_label(g.source))
                 } else {
                     String::new()
                 };
@@ -1676,13 +1640,11 @@ impl App {
         self.window_center = Some(target);
         self.window_seq += 1;
         let seq = self.window_seq;
-        // A little ahead of the cursor, so moments drifting past the camera are loaded too.
-        let at = Timestamp((target + 120_000.0) as i64);
         Task::batch([
             self.ask(
                 Ask::Window {
                     filter: self.filter,
-                    at: Some(at),
+                    at: Timestamp(target.round() as i64),
                     limit: WINDOW_LIMIT,
                 },
                 move |a| Message::Window(seq, a),
@@ -1691,13 +1653,22 @@ impl App {
         ])
     }
 
-    fn set_moments(&mut self, entries: Vec<TimelineEntry>) {
-        let mut entries = entries;
+    fn set_moments(&mut self, mut entries: Vec<TimelineEntry>) {
+        entries.retain(|e| self.filter.admits(e.source) && self.accents.contains_key(&e.source));
         entries.sort_by_key(TimelineEntry::cursor);
+        // Order by source then device, independent of which monitor updated first this tick.
+        self.lanes = entries
+            .iter()
+            .map(|e| (e.source, e.monitor.clone()))
+            .collect();
+        self.lanes.sort();
+        self.lanes.dedup();
         self.moments = entries
             .into_iter()
             .filter_map(|entry| {
-                let lane = *self.lanes.get(&entry.source)?;
+                let lane = self.lanes.iter().position(|(source, monitor)| {
+                    *source == entry.source && *monitor == entry.monitor
+                })?;
                 let accent = self.accent(entry.source);
                 Some(Moment {
                     entry,
@@ -1768,6 +1739,15 @@ impl App {
     /// the moment stays the same, so a continuous scrub does not queue a decode per pixel.
     fn follow_cursor(&mut self) -> Task<Message> {
         let cursor = self.cue.map_or(self.camera.cursor, |c| c.to);
+        // A card click or search already chose a display. Settling the camera must not
+        // switch to another display that happened to be written later on the same tick.
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|s| s.at.0 as f64 == cursor)
+        {
+            return Task::none();
+        }
         let Some(index) = timeline::moment_at(&self.moments, cursor) else {
             return Task::none();
         };
@@ -1789,7 +1769,10 @@ impl App {
             frame,
             at: entry.started_at,
         });
-        if self.cue.is_none() {
+        if self
+            .cue
+            .is_none_or(|cue| cue.to != entry.started_at.0 as f64)
+        {
             self.cue_to(entry.started_at.0 as f64);
         }
         self.open_detail(frame, entry.media_path.clone())
@@ -1829,11 +1812,22 @@ impl App {
         Task::batch([detail, picture])
     }
 
-    fn lane_label(&self, source: Option<SourceId>) -> String {
+    fn source_label(&self, source: Option<SourceId>) -> String {
         self.sources
             .iter()
             .find(|s| s.source == source)
             .map_or_else(|| "unknown source".into(), source_name)
+    }
+
+    fn display_label(&self, source: Option<SourceId>, monitor: Option<&str>) -> String {
+        let name = self.source_label(source);
+        let Some(device) = monitor else { return name };
+        let device = device.strip_prefix(r"\\.\").unwrap_or(device);
+        let id = device
+            .strip_prefix("macos-")
+            .and_then(|uuid| uuid.get(..8))
+            .unwrap_or(device);
+        format!("{name} · {id}")
     }
 
     // ----- view -------------------------------------------------------------------------------
@@ -2483,12 +2477,9 @@ Shift+any of these extends the selection · G go to · Esc close",
             let mut layers = stack![viewport].width(Fill).height(Fill);
             // Lane names under the front row.
             let label_y = camera.floor_y(lanes, size.width, size.height, 0.0) + 8.0;
-            for source in &self.sources {
-                let Some(&lane) = self.lanes.get(&source.source) else {
-                    continue;
-                };
+            for (lane, (source, monitor)) in self.lanes.iter().enumerate() {
                 let x = camera.lane_x(lane, lanes, size.width, size.height);
-                let name = source_name(source);
+                let name = self.display_label(*source, monitor.as_deref());
                 // As wide as the gap to the next lane, so neighbouring names never overlap.
                 let pitch = if lanes > 1 {
                     camera.lane_x(1, lanes, size.width, size.height)
@@ -2501,7 +2492,7 @@ Shift+any of these extends the selection · G go to · Esc close",
                     pin(text(name)
                         .size(12)
                         .font(MONO)
-                        .color(t.lane(self.accent(source.source)))
+                        .color(t.lane(self.accent(*source)))
                         .width(w)
                         .align_x(alignment::Horizontal::Center))
                     .x(x - w / 2.0)
@@ -2593,7 +2584,10 @@ Shift+any of these extends the selection · G go to · Esc close",
                         column![
                             text(format!(
                                 "{} · {}",
-                                self.lane_label(moment.entry.source),
+                                self.display_label(
+                                    moment.entry.source,
+                                    moment.entry.monitor.as_deref()
+                                ),
                                 format_time(moment.entry.started_at.0)
                             ))
                             .size(12)
@@ -2765,7 +2759,7 @@ Shift+any of these extends the selection · G go to · Esc close",
                     .font(MONO)
                     .color(t.text_2),
                 space::horizontal(),
-                text(self.lane_label(hit.source))
+                text(self.display_label(hit.source, hit.monitor.as_deref()))
                     .size(11)
                     .font(MONO)
                     .color(t.lane(lane)),
@@ -2854,9 +2848,12 @@ Shift+any of these extends the selection · G go to · Esc close",
                 .size(14)
                 .font(MONO)
                 .color(t.text),
-            text(self.lane_label(selection.frame.0))
-                .size(12)
-                .color(t.lane(self.accent(selection.frame.0))),
+            text(self.display_label(
+                selection.frame.0,
+                self.detail.as_ref().and_then(|d| d.monitor.as_deref())
+            ))
+            .size(12)
+            .color(t.lane(self.accent(selection.frame.0))),
         ]
         .spacing(4);
         if let Some(detail) = &self.detail {
@@ -3090,6 +3087,70 @@ mod tests {
         assert!(is_find_key(Key::Character("/"), Modifiers::empty()));
         assert!(!is_find_key(Key::Character("/"), Modifiers::COMMAND));
         assert!(!is_find_key(Key::Character("g"), Modifiers::COMMAND));
+    }
+
+    #[test]
+    fn simultaneous_displays_are_individually_clickable_and_keep_selection() -> std::io::Result<()>
+    {
+        let tmp = tempfile::tempdir()?;
+        let (mut app, _) = App::boot(DataDir::new(tmp.path()), crate::Appearance::Dark);
+        app.frames = None;
+        app.worker = None;
+        app.first = 0.0;
+        app.last = 200.0;
+        let other = Some(SourceId::from_bytes([9; 16]));
+        app.accents = HashMap::from([(None, 0), (other, 1)]);
+        let entry = |source, monitor: &str, id| TimelineEntry {
+            event_id: rsrewind_core::EventId(id),
+            visual_state_id: rsrewind_core::VisualStateId(id),
+            started_at: Timestamp(100),
+            ended_at: Timestamp(150),
+            application: None,
+            window_title: None,
+            monitor: Some(monitor.into()),
+            media_path: String::new(),
+            ocr_status: "done".into(),
+            source,
+        };
+        let entries = vec![
+            entry(other, "A", 1),
+            entry(None, "A", 2),
+            entry(None, "B", 1),
+        ];
+        app.set_moments(entries.clone());
+        assert_eq!(app.lanes.len(), 3);
+        assert_eq!(
+            app.moments.iter().map(|m| m.lane).collect::<Vec<_>>(),
+            [1, 0, 2]
+        );
+        let cards = timeline::place(
+            &app.moments,
+            app.lanes.len(),
+            &Camera::new(100.0, 60000.0),
+            1200.0,
+            640.0,
+        );
+        assert_eq!(cards.len(), 3);
+        for card in &cards {
+            let r = card.rect;
+            let hit = model::hit_test(&cards, r.x + r.w / 2.0, r.y + r.h / 2.0);
+            assert_eq!(hit.map(|p| p.index), Some(card.index));
+            let _ = app.update(Message::Timeline(timeline::Event::Select {
+                index: card.index,
+                extend: false,
+                toggle: false,
+            }));
+            let _ = app.follow_cursor();
+            assert_eq!(
+                app.selection.as_ref().map(|s| s.frame),
+                Some(app.moments[card.index].frame())
+            );
+        }
+        app.filter = SourceFilter::Local;
+        app.set_moments(entries);
+        assert_eq!(app.lanes.len(), 2);
+        assert!(app.moments.iter().all(|m| m.entry.source.is_none()));
+        Ok(())
     }
 
     #[test]

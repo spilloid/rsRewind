@@ -446,19 +446,31 @@ impl QueryDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// All displays ever seen in this store, including disconnected ones.
+    pub(crate) fn monitor_count(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT COUNT(*) FROM monitors", [], |row| row.get(0))?)
+    }
+
+    /// Only observations that actually span the cursor. A gap must not bring back an old screen.
+    pub(crate) fn covering(&self, at: Timestamp, limit: u32) -> Result<Vec<TimelineEntry>> {
+        let sql = format!(
+            "{TIMELINE_SELECT}
+             WHERE e.kind = 'observation' AND e.started_at <= ?1 AND e.ended_at >= ?1
+             ORDER BY e.started_at DESC, e.id DESC LIMIT ?2"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![at.0, clamp_limit(limit)], |row| {
+            self.timeline_entry(row)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The observation covering `at` (latest-started if several monitors cover it), otherwise the
     /// nearest one that started before it.
     pub fn at(&self, at: Timestamp) -> Result<Option<TimelineEntry>> {
-        let covering = format!(
-            "{TIMELINE_SELECT}
-             WHERE e.kind = 'observation' AND e.started_at <= ?1 AND e.ended_at >= ?1
-             ORDER BY e.started_at DESC, e.id DESC LIMIT 1"
-        );
-        if let Some(entry) = self
-            .conn
-            .query_row(&covering, [at.0], |row| self.timeline_entry(row))
-            .optional()?
-        {
+        if let Some(entry) = self.covering(at, 1)?.pop() {
             return Ok(Some(entry));
         }
         let nearest = format!(
