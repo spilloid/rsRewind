@@ -1,5 +1,5 @@
 //! The rewind viewport: a custom wgpu widget showing recorded moments as screenshot cards in a
-//! 2.5D room (time runs into depth, one lane per source), and the filament strip beneath it.
+//! 2.5D room (time runs into depth, one lane per source and display), and the filament strip beneath it.
 //!
 //! - [`model`]: layout, camera, culling and hit testing as plain, unit-tested math.
 //! - [`cache`]: the byte-bounded LRU used for thumbnails (CPU) and textures (GPU).

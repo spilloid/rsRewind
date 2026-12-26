@@ -2,18 +2,18 @@
 
 **Find anything you saw.** rsRewind records what changes on your screen, reads the words on it, and lets you search and rewind your own history. It runs entirely on your computer: no account, no cloud, no telemetry, no server.
 
-**Current release: v0.2.2** (prerelease) · [Get rsRewind](https://spilloid.github.io/rsRewind/install.html) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
+**Current release: v0.2.3** · [Get rsRewind](https://spilloid.github.io/rsRewind/install.html) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
 
 ![rsRewind displaying synthetic history in the rewind window](site/img/room-dark.png)
 
-*The rewind window on made-up history: one lane per computer, the current moment front and centre.*
+*The rewind window on made-up history: three computers with one recorded display each.*
 
 ## Why rsRewind
 
 - **Local-first, by construction.** No network code in the recording path, no listening socket, no cloud component. Your history is a SQLite database and WebP screenshots in a folder you own.
 - **Private by design.** Exclusion rules are checked *before* anything is written, and a whole monitor is skipped while any excluded window is visible on it. Where a platform cannot provide that information, rsRewind does not record. The recorder's state is always visible (`rsrewind status`, the icon next to the clock); there is no hidden mode.
 - **Records change, not time.** About once a second per monitor it checks whether the screen changed meaningfully; an unchanged screen extends the current moment instead of storing another identical screenshot.
-- **Display controls.** rsRewind includes all active displays by default. Run `rsrewind doctor` for display IDs and [exclude specific displays in `config.toml`](docs/cli.md#choose-which-displays-to-record).
+- **Display controls.** rsRewind includes all active displays by default. The timeline shows each recorded display in its own lane, grouped by computer. Run `rsrewind doctor` for display IDs and [exclude specific displays in `config.toml`](docs/cli.md#choose-which-displays-to-record).
 - **Reads what it sees, on device.** Text recognition uses the engine your platform already has (Windows.Media.Ocr, Apple Vision, Tesseract) and feeds a full-text index you can search.
 - **You decide what to keep.** Defaults keep 90 days with a 50 GB soft limit. Pause, resume, forget the last ten minutes or hour in two clicks, set retention and exclusions in one `config.toml`.
 - **One Rust executable.** `rsrewind` runs the recorder, the window, the tray or menu-bar icon, the command line and an optional MCP server. No browser runtime. MIT licensed.
@@ -23,10 +23,10 @@
 | Platform | What you get |
 |---|---|
 | **Windows 11 · x64** | [Signed per-user installer or portable ZIP](https://spilloid.github.io/rsRewind/install.html#windows). Capture with Windows.Graphics.Capture, OCR with Windows.Media.Ocr, a notification-area icon, start-at-login from the installer. Windows 10 is unverified. |
-| **macOS 14+ · Apple Silicon and Intel preview** | [Choose a native Mac disk image](https://spilloid.github.io/rsRewind/install.html#macos). ScreenCaptureKit recording, Apple Vision text recognition, a menu-bar item, and login startup through a per-user LaunchAgent. Ad-hoc signed. Gatekeeper may ask for approval. [Mac reference](docs/macos.md). |
+| **macOS 14+ · Apple Silicon and Intel** | [Choose a native Mac disk image](https://spilloid.github.io/rsRewind/install.html#macos). ScreenCaptureKit recording, Apple Vision text recognition, a menu-bar item, and login startup through a per-user LaunchAgent. Ad-hoc signed. Gatekeeper may ask for approval. [Mac reference](docs/macos.md). |
 | **Linux · x86-64** | [AppImage or tarball](https://spilloid.github.io/rsRewind/install.html#linux). Recording requires KDE Plasma 6 on Wayland (KWin provides screenshots and the window list); install Tesseract for text search. Other desktops can run the window and import history. |
 
-This prerelease includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MSI are Authenticode-signed.
+This release includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MSI are Authenticode-signed.
 
 ## Your first few minutes
 
@@ -45,12 +45,10 @@ This prerelease includes six downloads and `SHA256SUMS.txt`. The Windows EXE and
 - **Find your way back:** mark moments with a label (M), hop between marks and automatic keyframes (app switches, resumed recording, a new screen), and jump to a time (`14:30`, `yesterday 9:00`, `15m`).
 - **Take clips out.** Shift-drag the timeline strip to select a range, or Shift-click between cards. Copy a picture, save a PNG or silent GIF, or save a WebM with `ffmpeg` installed. On macOS, press Command+C or Control+C with two or more moments selected to copy an animated GIF. Copied and saved clips are outside rsRewind's history.
 - **Keep control:** visible recorder state, pause and stop controls, configurable exclusions and retention, two-step forget.
-- **Bring another computer:** [export and import history](https://spilloid.github.io/rsRewind/probes.html) into one view with a lane per machine. Transfers are file-based and manual; integrity checks do not authenticate the sender.
+- **Bring another computer:** [export and import history](https://spilloid.github.io/rsRewind/probes.html) into one view with a lane per recorded display. Transfers are file-based and manual; integrity checks do not authenticate the sender.
 - **Script it:** every command has `--json` output with stable, typed records (`rsrewind search`, `recent`, `gaps`, `status`, `doctor`, ...). [CLI and storage reference](docs/cli.md).
 - **Ask an assistant:** [optional MCP server](docs/mcp.md) over stdio for Claude Desktop, Claude Code and other MCP clients. Off by default, text-only unless you opt in to screenshots, no network port; returned history can reach the assistant provider.
 - **Go deeper:** [architecture](ARCHITECTURE.md), [build instructions](docs/development.md), [roadmap](ROADMAP.md).
-
-The [earlier 0.2.0 Intel Mac preview](https://github.com/spilloid/rsRewind/releases/tag/intel-preview-0.2.0-20261205) remains available.
 
 Screenshots and recognized text stay in your local store unless you export them or enable an integration that shares them. rsRewind captures screen pixels and available window metadata; it does not record keystrokes or audio. Platform support and privacy enforcement have limits described in the linked guides.
 

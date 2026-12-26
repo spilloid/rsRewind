@@ -36,18 +36,14 @@ const DECODERS: usize = 2;
 #[derive(Debug, Clone)]
 pub enum Ask {
     Sources,
-    /// Up to `limit` moments, newest first, at or before `at` (or the newest overall).
+    /// A page around the camera, including long spans on quiet displays.
     Window {
         filter: SourceFilter,
-        at: Option<Timestamp>,
+        at: Timestamp,
         limit: u32,
     },
     Search {
         query: SearchQuery,
-        filter: SourceFilter,
-    },
-    At {
-        at: Timestamp,
         filter: SourceFilter,
     },
     Detail {
@@ -97,14 +93,13 @@ impl Ask {
             Self::Sources => 0,
             Self::Window { .. } => 1,
             Self::Search { .. } => 2,
-            Self::At { .. } => 3,
-            Self::Detail { .. } => 4,
-            Self::Step { .. } => 5,
-            Self::Gaps { .. } => 6,
-            Self::Marks => 7,
-            Self::Keyframes { .. } => 8,
-            Self::StepKeyframe { .. } => 9,
-            Self::Between { .. } => 10,
+            Self::Detail { .. } => 3,
+            Self::Step { .. } => 4,
+            Self::Gaps { .. } => 5,
+            Self::Marks => 6,
+            Self::Keyframes { .. } => 7,
+            Self::StepKeyframe { .. } => 8,
+            Self::Between { .. } => 9,
         }
     }
 }
@@ -119,7 +114,6 @@ pub enum Answer {
     },
     Window(Vec<TimelineEntry>),
     Search(Vec<SearchHit>),
-    At(Option<TimelineEntry>),
     Detail(Option<VisualDetail>),
     Step(Vec<TimelineEntry>),
     Gaps(Vec<Gap>),
@@ -241,12 +235,11 @@ fn answer(history: &History, ask: Ask) -> Answer {
             Err(e) => failed(e),
         },
         Ask::Window { filter, at, limit } => history
-            .recent(filter, limit, at.map(TimelineCursor::at_or_before))
+            .window(filter, at, limit)
             .map_or_else(failed, Answer::Window),
         Ask::Search { query, filter } => history
             .search(&query, filter)
             .map_or_else(failed, Answer::Search),
-        Ask::At { at, filter } => history.at(at, filter).map_or_else(failed, Answer::At),
         Ask::Step {
             filter,
             from,

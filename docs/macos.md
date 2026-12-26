@@ -1,6 +1,6 @@
 # macOS
 
-rsRewind on macOS comes in native Apple Silicon and Intel preview builds for macOS 14 (Sonoma) or newer. It uses the same
+rsRewind on macOS comes in native Apple Silicon and Intel builds for macOS 14 (Sonoma) or newer. It uses the same
 `rsrewind` executable as Windows and Linux, wrapped in `rsRewind.app`. It records with
 ScreenCaptureKit, recognises text with Apple Vision on device, shows a menu-bar item next to the
 clock, and starts at login through a per-user LaunchAgent.
@@ -10,12 +10,10 @@ clock, and starts at login through a per-user LaunchAgent.
 ## Install
 
 Choose `rsrewind-vX.Y.Z-macos-arm64.dmg` for Apple Silicon or `rsrewind-vX.Y.Z-macos-x86_64.dmg`
-for the Intel preview. Both images have a SHA-256 entry in `SHA256SUMS.txt`. The
-[earlier 0.2.0 Intel preview](https://github.com/spilloid/rsRewind/releases/tag/intel-preview-0.2.0-20261205)
-has its own checksum and release notes.
+for Intel. Both images have a SHA-256 entry in `SHA256SUMS.txt`.
 
 1. Download the disk image and `SHA256SUMS.txt` into the same folder and verify:
-   `shasum -a 256 -c SHA256SUMS.txt 2>/dev/null | grep macos-arm64.dmg` must print `OK`.
+   `shasum -a 256 -c SHA256SUMS.txt 2>/dev/null | grep -E 'macos-(arm64|x86_64)\.dmg: OK$'` must print `OK`.
 2. Open the disk image and drag **rsRewind** to Applications.
 3. Open the app. The bundle is code-signed ad hoc, not with an Apple Developer ID, and it is not
    notarized, so Gatekeeper says it cannot verify the developer the first time. Control-click the

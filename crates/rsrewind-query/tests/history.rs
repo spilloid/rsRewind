@@ -414,6 +414,54 @@ fn filters_select_one_source() -> TestResult {
 }
 
 #[test]
+fn window_keeps_quiet_displays_and_source_ties_without_filling_gaps() -> TestResult {
+    let c = central()?;
+    let history = History::open(&c.root);
+    // Four observations span this instant, two on the same machine. Even a one-row
+    // history page must show each current display exactly once.
+    let at = Timestamp(T0 + SEC);
+    let all = history.window(SourceFilter::All, at, 1)?;
+    assert_eq!(all.len(), 4);
+    assert!(all.windows(2).all(|w| key(&w[0]) < key(&w[1])));
+    let front = SourceFilter::Remote(c.front);
+    let pair = history.window(front, at, 1)?;
+    assert_eq!(pair.len(), 2);
+    assert_ne!(pair[0].monitor, pair[1].monitor);
+    assert!(pair.iter().all(|e| e.source == Some(c.front)));
+    let gap = history.window(front, Timestamp(T0 + 6 * SEC), 1)?;
+    assert_eq!(gap.len(), 1, "only the nearest past observation");
+    assert!(gap[0].ended_at < Timestamp(T0 + 6 * SEC));
+    Ok(())
+}
+
+#[test]
+fn window_keeps_an_older_span_when_one_monitor_is_busy() -> TestResult {
+    let tmp = tempfile::tempdir()?;
+    let root = DataDir::new(tmp.path());
+    record(
+        &root,
+        "local",
+        1,
+        &[
+            m(T0, 0, "Editor", "Notes", "still"),
+            m(T0 + SEC, 1, "Viewer", "A", "one"),
+            m(T0 + 5 * SEC, 1, "Viewer", "B", "two"),
+            m(T0 + 10 * SEC, 1, "Viewer", "C", "three"),
+        ],
+    )?;
+    let history = History::open(&root);
+    let page = history.window(SourceFilter::Local, Timestamp(T0 + 2 * SEC), 1)?;
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].started_at, Timestamp(T0));
+    assert_eq!(page[1].started_at, Timestamp(T0 + SEC));
+    let around = history.window(SourceFilter::Local, Timestamp(T0 + 6 * SEC), 2)?;
+    assert_eq!(around.len(), 2);
+    assert_eq!(around[0].started_at, Timestamp(T0 + 5 * SEC));
+    assert_eq!(around[1].started_at, Timestamp(T0 + 10 * SEC));
+    Ok(())
+}
+
+#[test]
 fn at_finds_the_covering_moment_across_sources() -> TestResult {
     let c = central()?;
     let history = History::open(&c.root);

@@ -24,5 +24,5 @@ validation.
 
 To check signing without publishing, run the `Release` workflow from `main` with
 `dry_run=true`. The signed EXE, ZIP, and MSI are uploaded as workflow artifacts; no GitHub
-Release is created. A real `vX.Y.Z` tag uses the same signing steps and publishes a prerelease
+Release is created. A real `vX.Y.Z` tag uses the same signing steps and publishes a regular release as Latest
 only after both signatures and checksums pass.

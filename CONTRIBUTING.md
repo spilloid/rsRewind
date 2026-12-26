@@ -140,14 +140,13 @@ Shipping includes a documentation step, not a follow-up (STD-003 rule 3). In ord
    workflow from `main` with `dry_run=true` when signing, packaging or the notes template changed.
 7. **Tag.** Merge, then tag `vX.Y.Z` on the merge commit. The workflow tests, builds, signs the EXE
    and MSI, assembles the ZIP, the Linux tarball and AppImage and both macOS disk images, writes
-   `SHA256SUMS.txt` covering all six, and publishes a **prerelease** only if every signature and
+   `SHA256SUMS.txt` covering all six, and publishes a regular release as **Latest** only if every signature and
    checksum verifies.
 8. **Verify the published release** as a user would: download the assets, `sha256sum -c
    SHA256SUMS.txt`, `Get-AuthenticodeSignature` on the EXE and MSI, install the MSI on a real
    Windows machine, run `rsrewind --version` and `rsrewind doctor` in an interactive session. On a
    real Mac, verify the disk image's checksum, open the app past Gatekeeper, grant Screen Recording
    and run `doctor` from the bundle's executable; on Plasma, run the AppImage and `doctor`.
-9. **Promote** the prerelease to a normal release and Latest after step 8. Anything the release does
-   not yet do safely must be in its Known issues *and* in a tracking issue linked from them (for
-   privacy, #12). Run the Pages workflow after the new download targets are public and confirm the
-   published site shows the new version. Promotion can wait while native acceptance is pending.
+9. **Publish the site.** Run Pages once the download targets are public. Confirm the published
+   version matches GitHub Latest. Track outstanding limitations in Known issues and link the
+   corresponding issue where available (including privacy issue #12).

@@ -260,6 +260,49 @@ impl History {
         Ok(entries)
     }
 
+    /// Moments around the camera, oldest first. Reserve space on both sides so a busy
+    /// display ahead of the cursor cannot push the current screen off the page. Long-lived
+    /// observations still on screen are extra, bounded by MAX_LIMIT per source.
+    pub fn window(
+        &self,
+        filter: SourceFilter,
+        at: Timestamp,
+        limit: u32,
+    ) -> Result<Vec<TimelineEntry>> {
+        let limit = clamp_limit(limit);
+        let cursor = TimelineCursor::at_or_before(at);
+        let mut entries = self.recent(filter, limit, Some(cursor))?;
+        let full = entries.len() == limit as usize;
+        let mut ahead = self.later(filter, limit, cursor)?;
+        ahead.truncate((limit as usize / 2).max(limit as usize - entries.len()));
+        // Never discard the current observations even if many displays share this tick.
+        let keep = (limit as usize - ahead.len()).max(
+            entries
+                .iter()
+                .rposition(|e| e.ended_at >= at)
+                .map_or(0, |i| i + 1),
+        );
+        entries.truncate(keep);
+        if full {
+            for lane in self.lanes(filter) {
+                let seen = entries
+                    .iter()
+                    .filter(|e| e.source == lane.source)
+                    .filter_map(|e| e.monitor.as_deref())
+                    .collect::<std::collections::HashSet<_>>();
+                // In the common case every display has a recent event. Avoid scanning older
+                // history for spans then, especially while scrubbing a single display.
+                if (seen.len() as i64) < lane.db.monitor_count()? {
+                    entries.extend(lane.db.covering(at, crate::MAX_LIMIT)?);
+                }
+            }
+        }
+        entries.append(&mut ahead);
+        entries.sort_by_key(TimelineEntry::cursor);
+        entries.dedup_by_key(|e| e.cursor());
+        Ok(entries)
+    }
+
     /// The observation covering `at` (latest-started across sources if several do), otherwise the
     /// nearest one that started before it.
     pub fn at(&self, at: Timestamp, filter: SourceFilter) -> Result<Option<TimelineEntry>> {
