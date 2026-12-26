@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>rsRewind — find anything you saw</title>
-<meta name="description" content="A searchable, local-first history of your screen for Windows, macOS and KDE Plasma. Records what changes, reads the text on your screen, and lets you search and rewind it. No cloud, no account, no telemetry.">
+<meta name="description" content="A searchable, local-first history of your screen for Windows, macOS and KDE Plasma. Records what changes, reads the text on your screen, and lets you search and rewind it. Local processing by default. No account required.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230e0d0c%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%278%27 fill=%27none%27 stroke=%27%23d4a64a%27 stroke-width=%273%27/%3E%3Cpath d=%27M16 8v8l-5 3%27 stroke=%27%23d4a64a%27 stroke-width=%273%27 fill=%27none%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -15,11 +15,11 @@
 <main id="main">
 
 <section class="hero">
-  <div class="kicker">Your screen history. On your computer. Nowhere else.</div>
+  <div class="kicker">Your screen history, stored on your computer.</div>
   <h1>Find anything you saw.</h1>
-  <p class="lede">rsRewind quietly records what changes on your screen, reads the words on it, and lets you search and rewind your own history. Everything runs on your machine: no account, no cloud, no telemetry, no server.</p>
+  <p class="lede">rsRewind quietly records what changes on your screen, reads the words on it, and lets you search and rewind your own history. Recording and search work offline. You can use the app without an account or a server.</p>
   <div class="cta"><a class="btn primary" data-platform-download href="install.html">Get rsRewind</a><a class="btn" href="#how">See how it works</a></div>
-  <p class="note" data-platform-note>v0.2.3 for Windows 11, macOS 14+ and KDE Plasma 6 · MIT licensed · <a href="install.html">All platforms</a></p>
+  <p class="note" data-platform-note>v0.2.4 for Windows 11, macOS 14+ and KDE Plasma 6 · MIT licensed · <a href="install.html">All platforms</a></p>
   <ul class="pills" aria-label="Highlights"><li>Local-first</li><li>Private by design</li><li>Text search over screenshots</li><li>Rewind window</li><li>Command line</li><li>MCP for assistants</li></ul>
 </section>
 
@@ -41,10 +41,10 @@
   <div class="kicker">Why rsRewind</div>
   <h2>Built to be trusted with your screen.</h2>
   <div class="grid">
-    <div class="card"><h3>Local-first, by construction</h3><p>There is no network code in the recording path, no listening socket, no cloud component and no account. Your history is files in a folder you own: a SQLite database and WebP screenshots.</p></div>
+    <div class="card"><h3>Local-first, by construction</h3><p>The recorder works offline and saves a SQLite database and WebP screenshots in a folder you own.</p></div>
     <div class="card"><h3>Private by design</h3><p>Exclusion rules are checked <em>before</em> anything is written, and a whole monitor is skipped while any excluded window is visible on it. Where a platform cannot provide that information, rsRewind does not record. The recorder's state is always visible; there is no hidden mode.</p></div>
     <div class="card"><h3>Records change, not time</h3><p>About once a second per monitor it checks whether the screen changed meaningfully. An unchanged screen extends the current moment instead of storing another identical screenshot.</p></div>
-    <div class="card"><h3>Reads what it sees, on device</h3><p>Text recognition runs locally with the engine your platform already has: Windows.Media.Ocr, Apple Vision on macOS, Tesseract on Linux. The words become a full-text index you can search.</p></div>
+    <div class="card"><h3>Search on your computer</h3><p>Windows.Media.Ocr, Apple Vision or Tesseract reads the text locally by default. Mac users can also set up a <a href="guide.html#mac-ocr">private OCR worker</a>.</p></div>
     <div class="card"><h3>You decide what to keep</h3><p>Defaults keep 90 days with a 50 GB soft limit. Pause for 15 minutes, an hour or until you resume; forget the last ten minutes or hour in two clicks from the icon; set retention and exclusions in one config file.</p></div>
     <div class="card"><h3>Open, inspectable, MIT</h3><p>One Rust executable with subcommands and no browser runtime. Read the source, read the <a href="privacy.html">privacy policy</a>, verify the checksums and signatures before you run it.</p></div>
   </div>
@@ -55,7 +55,7 @@
   <h2>Watch. Read. Keep. Find.</h2>
   <ol class="flow">
     <li><span class="step">1</span><div><h3>Watch</h3><p>The recorder runs as its own background process. Each tick it looks at every monitor, applies your privacy rules, and compares the frame with the last stored one. Only a meaningful change becomes a new moment.</p></div></li>
-    <li><span class="step">2</span><div><h3>Read</h3><p>A separate thread recognises the text in each new screenshot, in the background, on your device. Nothing waits on it; recording never blocks on reading.</p></div></li>
+    <li><span class="step">2</span><div><h3>Read</h3><p>Text recognition runs in the background. The recorder can keep capturing changes while you wait for a screenshot to become searchable.</p></div></li>
     <li><span class="step">3</span><div><h3>Keep</h3><p>Moments, window metadata and recognised text go into a local SQLite database; screenshots are compressed WebP files beside it. Retention by age and size runs oldest-first. Backups happen before any schema migration.</p></div></li>
     <li><span class="step">4</span><div><h3>Find</h3><p>The rewind window, the <code>rsrewind</code> command line and an optional MCP server all read the same history, read-only. The window runs as a separate process: if it crashes, recording continues.</p></div></li>
   </ol>
@@ -109,9 +109,9 @@ $ rsrewind forget 15m --yes</code></pre>
   <h2>Native on Windows, Mac and Linux.</h2>
   <p>One codebase, one executable per platform, each using the operating system's own capture and text-recognition APIs. Pick yours.</p>
   <div class="grid">
-    <div class="card"><h3>Windows</h3><p>Windows 11, x64. Signed per-user installer or portable ZIP; no administrator rights needed. Capture with Windows.Graphics.Capture, text with Windows.Media.Ocr, a notification-area icon.</p><a href="install.html#windows">Get v0.2.3 for Windows →</a></div>
-    <div class="card"><h3>Mac</h3><p>macOS 14 or newer, with separate disk images for Apple Silicon and Intel. Capture with ScreenCaptureKit, text with Apple Vision, and controls in the menu bar.</p><a href="install.html#macos">Get v0.2.3 for Mac →</a></div>
-    <div class="card"><h3>Linux</h3><p>KDE Plasma 6 on Wayland, x86-64. AppImage or tarball. Capture through KWin, text with Tesseract from your distribution, a system-tray icon. Other desktops can browse imported history.</p><a href="install.html#linux">Get v0.2.3 for Linux →</a></div>
+    <div class="card"><h3>Windows</h3><p>Windows 11, x64. Signed per-user installer or portable ZIP; no administrator rights needed. Capture with Windows.Graphics.Capture, text with Windows.Media.Ocr, a notification-area icon.</p><a href="install.html#windows">Get v0.2.4 for Windows →</a></div>
+    <div class="card"><h3>Mac</h3><p>macOS 14 or newer, with separate disk images for Apple Silicon and Intel. ScreenCaptureKit captures the screen. Metal can accelerate frame conversion, and Apple Vision reads the text locally by default.</p><a href="install.html#macos">Get v0.2.4 for Mac →</a></div>
+    <div class="card"><h3>Linux</h3><p>KDE Plasma 6 on Wayland, x86-64. AppImage or tarball. Capture through KWin, text with Tesseract from your distribution, a system-tray icon. Other desktops can browse imported history.</p><a href="install.html#linux">Get v0.2.4 for Linux →</a></div>
   </div>
   <div class="callout warn"><p><strong>Start with a harmless test session.</strong> This is an early release: history is unencrypted at rest and <a href="https://github.com/spilloid/rsRewind/issues/12">known privacy gaps</a> are open. Read <a href="privacy.html">what gets recorded</a> before using it on your everyday desktop.</p></div>
 </section>

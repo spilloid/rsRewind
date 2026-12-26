@@ -12,7 +12,7 @@ that standard exists to catch.
 ## Local by default
 
 rsRewind has no network client code anywhere in the recording path. There is no cloud sync, no
-account, no analytics/telemetry call, and no listening socket. History stays in your local store unless you export or copy it, or enable optional MCP access for an assistant. Returned assistant content may reach its provider; see the MCP section below. Run `rsrewind data-dir` to locate your store on any platform.
+account, no analytics/telemetry call, and no listening socket. History stays in your local store unless you export or copy it, enable the separate HomeLab OCR bridge, or enable optional MCP access for an assistant. Returned assistant content may reach its provider; see the MCP section below. Run `rsrewind data-dir` to locate your store on any platform.
 
 > **Early release:** known privacy enforcement gaps remain in [issue #12](https://github.com/spilloid/rsRewind/issues/12), on every platform. The rules below describe intended behavior; use a session you are comfortable recording.
 
@@ -269,7 +269,13 @@ is your own configuration, not captured content), never the OCR text or titles t
 privacy skip or a successful capture. This is a hard rule for anyone working on this codebase —
 see `CLAUDE.md`.
 
-## No telemetry, no network, no listening socket
+## Optional HomeLab OCR bridge
+
+The [separate Mac companion](tools/homelab-ocr/README.md) is opt-in. It reads saved WebP screenshots from this Mac and sends the entire image to an operator-controlled Kubernetes worker over TLS. This includes the existing pending queue and new captures. Completed frames and images skipped before enrollment stay untouched. Window titles, timestamps, paths and the database are not part of the request. Screenshots may contain sensitive data even with exclusions configured. Cluster administrators control the worker and could access data in transit through the worker process.
+
+The Intel worker mounts a read-only volume for its software and model weights. Neither supplied worker stores screenshots or recognized text on persistent storage or writes them to logs. The bridge writes results to the same local search index. It opens a loopback-only Kubernetes port forward. It retries while offline, so processing can continue after recording pauses. To stop uploads, use the bridge's restore command. Forgetting a moment discards a late result but cannot recall an image already transmitted.
+
+## Recorder network behavior
 
 Worth restating directly: rsRewind does not phone home in any way, does not check for updates
 over the network from inside the recorder or CLI, and does not open any listening socket or local

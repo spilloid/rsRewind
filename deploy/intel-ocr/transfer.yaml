@@ -1,0 +1,107 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: runtime-transfer
+  namespace: rsrewind-intel-test
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: runtime-transfer
+  namespace: rsrewind-intel-test
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [trial]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    resourceNames: [trial]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: runtime-transfer
+  namespace: rsrewind-ocr
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [rsrewind-intel-load]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    resourceNames: [rsrewind-intel-load]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: runtime-transfer
+  namespace: rsrewind-intel-test
+subjects:
+  - kind: ServiceAccount
+    name: runtime-transfer
+    namespace: rsrewind-intel-test
+roleRef:
+  kind: Role
+  name: runtime-transfer
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: runtime-transfer
+  namespace: rsrewind-ocr
+subjects:
+  - kind: ServiceAccount
+    name: runtime-transfer
+    namespace: rsrewind-intel-test
+roleRef:
+  kind: Role
+  name: runtime-transfer
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: runtime-transfer
+  namespace: rsrewind-intel-test
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 900
+  nodeSelector:
+    kubernetes.io/hostname: ocr-gpu.example.invalid
+  serviceAccountName: runtime-transfer
+  automountServiceAccountToken: true
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: transfer
+      image: docker.io/library/python@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
+      workingDir: /tmp
+      env:
+        - name: HOME
+          value: /tmp
+      command: [sleep, "840"]
+      resources:
+        requests: {cpu: 100m, memory: 64Mi}
+        limits: {cpu: 500m, memory: 256Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: tmp
+      emptyDir:
+        sizeLimit: 128Mi

@@ -13,6 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/check-docs.sh
+      - name: Verify OCR bridge queue using synthetic data
+        run: python3 -B tools/homelab-ocr/test_bridge.py -v
 
   licenses:
     name: dependency licenses (docs/licensing.md)

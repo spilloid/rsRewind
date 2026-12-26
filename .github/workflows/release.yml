@@ -515,8 +515,8 @@ jobs:
             echo "- Privacy policy: [PRIVACY.md](https://github.com/$REPO/blob/v$VERSION/PRIVACY.md); security reports: [SECURITY.md](https://github.com/$REPO/blob/v$VERSION/SECURITY.md)"
             echo "- Full history of changes: [CHANGELOG.md](https://github.com/$REPO/blob/v$VERSION/CHANGELOG.md)"
             echo
-            echo "Everything stays on your machine: rsRewind has no cloud component and no network code in"
-            echo "the recording path. Known privacy issues:"
+            echo "The recorder runs offline. The optional OCR companion sends saved screenshots to your"
+            echo "configured worker only after enrollment. See [privacy and offload details](https://github.com/$REPO/blob/v$VERSION/PRIVACY.md)."
             echo "https://github.com/$REPO/issues/12"
           } > notes.md
       - name: Publish as Latest

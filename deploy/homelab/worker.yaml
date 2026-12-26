@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rsrewind-ocr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: rsrewind-ocr
+  template:
+    metadata:
+      labels:
+        app: rsrewind-ocr
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: ocr-cpu.example.invalid
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ocr
+          # Reuse a pinned Python, Pillow and Tesseract distribution.
+          # Override its entrypoint completely. No Paperless connection or data.
+          image: ghcr.io/paperless-ngx/paperless-ngx@sha256:1b19c2776eac9188d3ce2dde9795ef97260c190ba8ad5abf77a3f8a74e2125d0
+          command: [python3, -I, -B, /worker/worker.py]
+          env:
+            - name: OMP_THREAD_LIMIT
+              value: "2"
+            - name: HOME
+              value: /tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 192Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            exec:
+              command: [python3, -I, -B, /worker/worker.py, --check]
+            timeoutSeconds: 8
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - name: code
+              mountPath: /worker
+              readOnly: true
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: temp
+              mountPath: /tmp
+      volumes:
+        - name: code
+          configMap:
+            name: rsrewind-ocr-code
+        - name: tls
+          secret:
+            secretName: rsrewind-ocr-tls
+            defaultMode: 0440
+        - name: temp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
