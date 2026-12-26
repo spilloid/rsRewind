@@ -135,7 +135,7 @@ impl Camera {
         }
         let ahead = start - self.cursor;
         let limit = self.ahead_ms();
-        (ahead <= limit).then(|| -Z_AHEAD * (ahead / limit) as f32)
+        (ahead <= limit).then_some(-Z_AHEAD * (ahead / limit) as f32)
     }
 
     /// Lays out `cards` in `lanes` lanes on a `width` x `height` viewport: culled (too deep,
