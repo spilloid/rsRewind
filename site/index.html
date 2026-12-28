@@ -11,7 +11,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
-<header class="top"><a class="brand" href="index.html">rs<span>Rewind</span></a><nav aria-label="Site"><a href="index.html" aria-current="page">Overview</a><a href="install.html">Get rsRewind</a><a href="guide.html">Guide</a><a href="probes.html">Multiple computers</a><a href="privacy.html">Privacy</a></nav></header>
+<header class="top"><a class="brand" href="index.html">rs<span>Rewind</span></a><nav aria-label="Site"><a href="index.html" aria-current="page">Overview</a><a href="install.html">Get rsRewind</a><a href="guide.html">Guide</a><a href="probes.html">Multiple computers</a><a href="privacy.html">Privacy</a><a href="updates.html">Updates</a></nav></header>
 <main id="main">
 
 <section class="hero">
@@ -19,11 +19,18 @@
   <h1>Find anything you saw.</h1>
   <p class="lede">rsRewind quietly records what changes on your screen, reads the words on it, and lets you search and rewind your own history. Recording and search work offline. You can use the app without an account or a server.</p>
   <div class="cta"><a class="btn primary" data-platform-download href="install.html">Get rsRewind</a><a class="btn" href="#how">See how it works</a></div>
+  <p class="note">Stable release v0.2.4 · <a href="updates.html">Release and update guidance</a></p>
   <p class="note" data-platform-note>v0.2.4 for Windows 11, macOS 14+ and KDE Plasma 6 · MIT licensed · <a href="install.html">All platforms</a></p>
   <ul class="pills" aria-label="Highlights"><li>Local-first</li><li>Private by design</li><li>Text search over screenshots</li><li>Rewind window</li><li>Command line</li><li>MCP for assistants</li></ul>
 </section>
 
-<figure class="shot wide"><picture><source srcset="img/room-dark.webp" type="image/webp"><img src="img/room-dark.png" width="3200" height="1800" alt="The rewind window showing a timeline of screenshots from three computers."></picture><figcaption>The rewind window on made-up history: three computers with one recorded display each.</figcaption></figure>
+<figure class="shot wide">
+  <picture>
+    <source media="(prefers-color-scheme:light)" srcset="img/replay/replay-light.png" width="1280" height="800">
+    <img src="img/replay/replay-dark.png" width="1600" height="960" alt="A synthetic support call in rsRewind. Jordan’s selected sentence lines up with the print error on the right of three displays.">
+  </picture>
+  <figcaption>Intel Mac preview v0.3.0 · One computer, three displays. Choose a sentence to see what was on screen. <a href="guide.html#support-note">Follow the synthetic support call</a>. The stable v0.2.4 packages omit this feature. <a href="install.html#intel-preview">Check preview requirements and download</a>.</figcaption>
+</figure>
 
 <section>
   <div class="kicker">The problem it solves</div>
@@ -43,7 +50,7 @@
   <div class="grid">
     <div class="card"><h3>Local-first, by construction</h3><p>The recorder works offline and saves a SQLite database and WebP screenshots in a folder you own.</p></div>
     <div class="card"><h3>Private by design</h3><p>Exclusion rules are checked <em>before</em> anything is written, and a whole monitor is skipped while any excluded window is visible on it. Where a platform cannot provide that information, rsRewind does not record. The recorder's state is always visible; there is no hidden mode.</p></div>
-    <div class="card"><h3>Records change, not time</h3><p>About once a second per monitor it checks whether the screen changed meaningfully. An unchanged screen extends the current moment instead of storing another identical screenshot.</p></div>
+    <div class="card"><h3>More history in the same space</h3><p>Leave a reference document open on one screen while you work on another. rsRewind can keep one image of the unchanged document and extend its time on the timeline. When the other display changes enough, it saves a new image for that display. Fewer duplicate screenshots leave more room for useful history.</p></div>
     <div class="card"><h3>Search on your computer</h3><p>Windows.Media.Ocr, Apple Vision or Tesseract reads the text locally by default. Mac users can also set up a <a href="guide.html#mac-ocr">private OCR worker</a>.</p></div>
     <div class="card"><h3>You decide what to keep</h3><p>Defaults keep 90 days with a 50 GB soft limit. Pause for 15 minutes, an hour or until you resume; forget the last ten minutes or hour in two clicks from the icon; set retention and exclusions in one config file.</p></div>
     <div class="card"><h3>Open, inspectable, MIT</h3><p>One Rust executable with subcommands and no browser runtime. Read the source, read the <a href="privacy.html">privacy policy</a>, verify the checksums and signatures before you run it.</p></div>
