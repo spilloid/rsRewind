@@ -169,7 +169,6 @@ impl State {
             state.linked = true;
             state.status = Status::Ready;
             state.turns = demo_turns();
-            state.selected = state.turns.first().map(|turn| turn.segment_id.clone());
         }
         state
     }
@@ -202,9 +201,32 @@ impl State {
             .flatten()
     }
 
+    // A nearby turn is a visual hint. Link an event only at its actual aligned cue.
+    pub fn event_at_cue(&self, ms: i64) -> Option<&str> {
+        let turn = self.selected_turn()?;
+        (turn.start_ms.checked_add(self.offset_ms) == Some(ms))
+            .then(|| self.selected_event_id())
+            .flatten()
+    }
+
+    fn sync_selection(&mut self) {
+        if self.event_at_cue(self.cursor_ms).is_some() {
+            return;
+        }
+        let mut exact = self
+            .turns
+            .iter()
+            .filter(|turn| turn.start_ms.checked_add(self.offset_ms) == Some(self.cursor_ms));
+        self.selected = match (exact.next(), exact.next()) {
+            (Some(turn), None) => Some(turn.segment_id.clone()),
+            _ => None,
+        };
+    }
+
     pub fn poll(&mut self, cursor_ms: i64) -> Task<Message> {
         let previous_center = self.center();
         self.cursor_ms = cursor_ms;
+        self.sync_selection();
         if self.synthetic {
             return Task::none();
         }
@@ -476,9 +498,7 @@ impl State {
         if key.center == desired.center {
             self.turns = reply.turns;
         }
-        if self.selected_turn().is_none() {
-            self.selected = None;
-        }
+        self.sync_selection();
         self.truncated = reply.truncated;
         self.lease = Some(Instant::now() + LEASE);
         self.lease_sequence = self.lease_sequence.wrapping_add(1);
@@ -1008,6 +1028,8 @@ mod tests {
     fn synthetic_conversation_supports_search_alignment_and_stepping_without_discovery() {
         let mut state = State::new(true);
         assert!(state.is_synthetic() && state.connected() && state.visible());
+        assert_eq!(state.selected_event_id(), None);
+        let _ = state.poll(1_796_126_410_125);
         assert_eq!(state.selected_event_id(), Some("synthetic-event-1"));
         let _ = state.update(Message::Disconnect);
         let _ = state.poll(1_796_126_410_125);
@@ -1030,6 +1052,27 @@ mod tests {
             state.update(Message::Step(false)).1,
             Some(1_796_126_410_125)
         );
+    }
+
+    #[test]
+    fn note_references_never_follow_a_stale_or_ambiguous_transcript_selection() {
+        let mut state = State::new(true);
+        let error = state.turns[0].start_ms;
+        let retest = state.turns[2].start_ms;
+        let _ = state.poll(error);
+        assert_eq!(state.event_at_cue(error), Some("synthetic-event-1"));
+        assert_eq!(state.event_at_cue(retest), None);
+        let _ = state.poll(retest);
+        assert_eq!(state.event_at_cue(retest), Some("synthetic-event-3"));
+        let _ = state.poll(retest + 1);
+        assert_eq!(state.selected_event_id(), None);
+        state.turns[1].start_ms = retest;
+        let _ = state.poll(retest);
+        assert_eq!(state.selected_event_id(), None);
+        let _ = state.update(Message::Select(false, 1));
+        assert_eq!(state.event_at_cue(retest), Some("synthetic-event-2"));
+        state.offset_ms = 10;
+        assert_eq!(state.event_at_cue(retest), None);
     }
 
     #[test]

@@ -314,10 +314,13 @@ impl App {
                 row.visual_state_id
             ));
         }
-        if self.evidence_at.is_some()
-            && let Some(event) = self.conversation.selected_event_id()
+        if let Some(at) = self.evidence_at
+            && let Some(event) = self.conversation.event_at_cue(at.0)
         {
-            lines.push(format!("tuldMi event {event}"));
+            lines.push(format!(
+                "tuldMi event {event} · screen cue {}",
+                at.to_local().to_rfc3339()
+            ));
         }
         lines.join("\n")
     }
