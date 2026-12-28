@@ -6,7 +6,8 @@
 //!
 //! ```text
 //! cargo run -p rsrewind-query --example synth_history -- <empty folder> [moments per source] [end, Unix ms]
-//! rsrewind --data-dir <folder> ui
+//! cargo run -p rsrewind-query --example synth_history -- --replay <empty folder>
+//! rsrewind --data-dir <folder> ui --foreground
 //! ```
 //!
 //! The same arguments give the same pictures (seeded); without an end time the history ends now.
@@ -22,7 +23,10 @@ mod scenes;
 
 use draw::{Fallible, Fonts};
 use rsrewind_core::paths::media_relative_path;
-use rsrewind_core::{ApplicationContext, DataDir, MonitorInfo, Timestamp, WindowContext};
+use rsrewind_core::{
+    ApplicationContext, DataDir, EventKind, MonitorId, MonitorInfo, Timestamp, VisualStateId,
+    WindowContext,
+};
 use rsrewind_segment::Segment;
 use rsrewind_storage::media::{encode_webp, write_webp_exclusive};
 use rsrewind_storage::{
@@ -131,6 +135,19 @@ fn record(
 
 fn main() -> Fallible<()> {
     let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--replay") {
+        let root = PathBuf::from(
+            args.next()
+                .ok_or("usage: synth_history --replay <empty folder>")?,
+        );
+        if root.exists() && std::fs::read_dir(&root)?.next().is_some() {
+            return Err("the replay fixture requires an empty folder; choose a new folder so nothing is overwritten".into());
+        }
+        let fonts = Fonts::load()?;
+        record_support_replay(&root, &fonts)?;
+        return Ok(());
+    }
+    let mut args = std::env::args().skip(1);
     let root = PathBuf::from(
         args.next()
             .ok_or("usage: synth_history <empty folder> [moments per source] [end, Unix ms]")?,
@@ -200,4 +217,212 @@ fn main() -> Fallible<()> {
     std::fs::remove_dir_all(&scratch)?;
     println!("done: rsrewind --data-dir {} ui", root.display());
     Ok(())
+}
+
+/// The acceptance workflow's one-machine, three-display story. Timestamps match the MCP stdio
+/// fixture so screenshots, query examples and segment checks can share the same synthetic times.
+fn record_support_replay(root: &std::path::Path, fonts: &Fonts) -> Fallible<()> {
+    const BASE: i64 = 1_796_126_400_000;
+    let data = DataDir::new(root);
+    let store = Store::open(&data)?;
+    let session = store.begin_session(Timestamp(BASE), "SUPPORT-REPLAY-SYNTHETIC", "synthetic")?;
+    let left = store.upsert_monitor(
+        &MonitorInfo {
+            device_name: "AA-left-full-device-id".into(),
+            left: -1280,
+            top: 90,
+            width: 1280,
+            height: 720,
+            dpi: 96,
+            primary: false,
+        },
+        Timestamp(BASE),
+    )?;
+    let laptop = store.upsert_monitor(
+        &MonitorInfo {
+            device_name: "ZZ-laptop-full-device-id".into(),
+            left: 0,
+            top: 0,
+            width: 1440,
+            height: 900,
+            dpi: 96,
+            primary: true,
+        },
+        Timestamp(BASE),
+    )?;
+    let right = store.upsert_monitor(
+        &MonitorInfo {
+            device_name: "BB-right-full-device-id".into(),
+            left: 1440,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            dpi: 96,
+            primary: false,
+        },
+        Timestamp(BASE),
+    )?;
+
+    write_scene(
+        &data,
+        &store,
+        session,
+        left,
+        BASE,
+        BASE + 1_999,
+        scenes::support_companion(fonts, BASE, true, 0, false),
+    )?;
+    write_scene(
+        &data,
+        &store,
+        session,
+        laptop,
+        BASE,
+        BASE + 19_000,
+        scenes::support_companion(fonts, BASE, false, 0, false),
+    )?;
+    let error = write_scene(
+        &data,
+        &store,
+        session,
+        right,
+        BASE,
+        BASE + 19_000,
+        scenes::support_replay(fonts, BASE, false),
+    )?;
+
+    // Keep this interactive fixture small. The stdio stress test supplies 220 changes.
+    for tick in 0..9usize {
+        let at = BASE + (tick as i64 + 1) * 2_000;
+        write_scene(
+            &data,
+            &store,
+            session,
+            left,
+            at,
+            (at + 1_999).min(BASE + 19_000),
+            scenes::support_companion(fonts, at, true, tick + 1, false),
+        )?;
+    }
+    store.record_marker(session, EventKind::Paused, Timestamp(BASE + 20_000), None)?;
+    store.record_marker(session, EventKind::Resumed, Timestamp(BASE + 30_000), None)?;
+
+    let retest_at = BASE + 35_001;
+    let retest = write_scene(
+        &data,
+        &store,
+        session,
+        right,
+        retest_at,
+        BASE + 42_000,
+        scenes::support_replay(fonts, retest_at, true),
+    )?;
+    write_scene(
+        &data,
+        &store,
+        session,
+        laptop,
+        retest_at,
+        BASE + 42_000,
+        scenes::support_companion(fonts, retest_at, false, 1, true),
+    )?;
+    write_scene(
+        &data,
+        &store,
+        session,
+        left,
+        retest_at,
+        BASE + 42_000,
+        scenes::support_companion(fonts, retest_at, true, 10, true),
+    )?;
+
+    // Viewer-only lane names/order: physical left, built-in laptop, right. Device IDs are
+    // intentionally scrambled so a UI cannot get the arrangement right by sorting the IDs.
+    std::fs::write(
+        root.join("viewer.toml"),
+        "# Synthetic support-replay fixture. All labels and history are invented.\n\
+         [[displays]]\nsource = \"this\"\ndevice = \"AA-left-full-device-id\"\nlabel = \"Left external\"\norder = 0\n\n\
+         [[displays]]\nsource = \"this\"\ndevice = \"ZZ-laptop-full-device-id\"\nlabel = \"Built-in display\"\norder = 1\n\n\
+         [[displays]]\nsource = \"this\"\ndevice = \"BB-right-full-device-id\"\nlabel = \"Right external\"\norder = 2\n",
+    )?;
+    rsrewind_core::Config::write_default_if_missing(&root.join("config.toml"))?;
+    std::fs::write(
+        root.join(".synthetic-demo"),
+        "Synthetic support replay only\n",
+    )?;
+    println!("synthetic support replay ready");
+    println!(
+        "first error: this:{}, camera time {}",
+        error.0,
+        Timestamp(BASE + 10_125).to_utc().to_rfc3339()
+    );
+    println!(
+        "retest: this:{} at {}",
+        retest.0,
+        Timestamp(retest_at).to_utc().to_rfc3339()
+    );
+    println!(
+        "three displays: left external, built-in display, right external (physical layout saved)"
+    );
+    println!("empty evidence window: 2026-12-01T12:00:20Z through 12:00:30Z");
+    println!(
+        "open: rsrewind --data-dir {} ui --foreground",
+        root.display()
+    );
+    Ok(())
+}
+
+fn write_scene(
+    data: &DataDir,
+    store: &Store,
+    session: rsrewind_core::SessionId,
+    monitor: MonitorId,
+    start: i64,
+    end: i64,
+    scene: scenes::Scene,
+) -> Fallible<VisualStateId> {
+    let (frame, blocks) = scene.canvas.into_frame();
+    let width = frame.width;
+    let height = frame.height;
+    let bytes = encode_webp(&frame, 82)?;
+    let relative = media_relative_path(Timestamp(start), monitor);
+    write_webp_exclusive(data, &relative, &bytes)?;
+    let visual = store.insert_visual_state(&NewVisualState {
+        monitor,
+        captured_at: Timestamp(start),
+        media_path: relative.clone(),
+        width,
+        height,
+        byte_size: bytes.len() as u64,
+        fingerprint: None,
+        ocr_enabled: true,
+    })?;
+    store.save_ocr(visual, &relative, &blocks, "synthetic", 1)?;
+    let application = store.upsert_application(
+        &ApplicationContext {
+            process_name: scene.process.into(),
+            exe_path: None,
+        },
+        Timestamp(start),
+    )?;
+    let window = store.upsert_window(
+        application,
+        &WindowContext {
+            title: scene.title,
+            class_name: None,
+        },
+        Timestamp(start),
+    )?;
+    for at in [start, end] {
+        store.record_observation(&Observation {
+            session,
+            monitor,
+            visual_state: visual,
+            application: Some(application),
+            window: Some(window),
+            at: Timestamp(at),
+            max_gap_ms: 60_000,
+        })?;
+    }
+    Ok(visual)
 }

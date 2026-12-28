@@ -1122,3 +1122,536 @@ pub fn draw(fonts: &Fonts, rng: &mut Rng, persona: Persona, at_ms: i64) -> Scene
         title,
     }
 }
+
+/// A polished, fictional support console with either the first error or its later retest.
+/// Every meaningful line is recorded as synthetic OCR for the search and screenshot workflows.
+pub fn support_replay(fonts: &Fonts, at_ms: i64, retest: bool) -> Scene {
+    let mut rng = Rng(if retest {
+        0x8a5c_13d2_9e70_4b61
+    } else {
+        0x42d1_9b60_7c33_0ea5
+    });
+    let mut x = Ctx {
+        c: Canvas::new(W, H),
+        f: fonts,
+        r: &mut rng,
+    };
+    let bg = hex(0xf2f4f8);
+    let ink = hex(0x202636);
+    let muted = hex(0x6c7484);
+    let accent = hex(0x415bd8);
+    x.c.rect(0, 0, W as i32, H as i32, bg);
+    x.c.rect(0, 0, W as i32, 72, hex(0x182238));
+    x.c.round(28, 18, 36, 36, 10.0, accent, 1.0);
+    x.t(Face::Bold, 22.0, 40, 25, "N", hex(0xffffff));
+    x.t(Face::Bold, 21.0, 82, 23, "Northwind Support", hex(0xffffff));
+    x.t(
+        Face::Ui,
+        15.0,
+        340,
+        28,
+        "Cases   Devices   Activity",
+        hex(0xc8d0e0),
+    );
+    x.c.round(1510, 18, 250, 36, 18.0, hex(0x6b2d3c), 1.0);
+    x.t(
+        Face::Bold,
+        14.0,
+        1530,
+        28,
+        "SYNTHETIC DEMO DATA",
+        hex(0xffe4e8),
+    );
+    let clock = rsrewind_core::Timestamp(at_ms)
+        .to_utc()
+        .format("%H:%M:%S%.3fZ")
+        .to_string();
+    x.t(Face::Mono, 14.0, 1740, 28, &clock, hex(0xc8d0e0));
+
+    x.t(
+        Face::Ui,
+        15.0,
+        70,
+        110,
+        "SUPPORT WORKSPACE  /  CASE 8041",
+        muted,
+    );
+    x.t(
+        Face::Bold,
+        34.0,
+        70,
+        145,
+        "Print job failed on service desk",
+        ink,
+    );
+    x.t(
+        Face::Ui,
+        17.0,
+        70,
+        195,
+        "Kestrel LX 360     ·     Queue: northwind-west     ·     Owner: Riley Chen",
+        muted,
+    );
+    x.c.round(70, 240, 1780, 116, 16.0, hex(0xffffff), 1.0);
+    x.c.outline(70, 240, 1780, 116, 16.0, 1, hex(0xe0e4eb));
+    x.c.round(
+        96,
+        266,
+        58,
+        58,
+        18.0,
+        if retest { hex(0xe0f5eb) } else { hex(0xffe8e8) },
+        1.0,
+    );
+    x.t(
+        Face::Bold,
+        30.0,
+        114,
+        277,
+        if retest { "✓" } else { "!" },
+        if retest { hex(0x16885d) } else { hex(0xc94452) },
+    );
+    x.t(
+        Face::Bold,
+        18.0,
+        178,
+        264,
+        if retest {
+            "RETEST PASSED"
+        } else {
+            "ACTION REQUIRED"
+        },
+        if retest { hex(0x16885d) } else { hex(0xc94452) },
+    );
+    x.t(
+        Face::Ui,
+        16.0,
+        178,
+        297,
+        if retest {
+            "The queue accepted a new test page."
+        } else {
+            "The print queue stopped during the latest test."
+        },
+        ink,
+    );
+    x.t(
+        Face::Mono,
+        14.0,
+        1390,
+        284,
+        "CASE 8041  ·  SYNTHETIC",
+        muted,
+    );
+
+    // The underlying console is deliberately visible around the modal dialog.
+    x.c.round(70, 390, 500, 500, 14.0, hex(0xffffff), 1.0);
+    x.c.outline(70, 390, 500, 500, 14.0, 1, hex(0xe0e4eb));
+    x.t(Face::Bold, 19.0, 100, 424, "Work log", ink);
+    for (i, (stamp, line)) in [
+        ("11:58", "Queue responded to discovery probe"),
+        (
+            "12:00",
+            if retest {
+                "Service restarted by local admin"
+            } else {
+                "Test job 8041 submitted"
+            },
+        ),
+        (
+            "12:00",
+            if retest {
+                "Retest result attached to this case"
+            } else {
+                "Spooler returned access denied"
+            },
+        ),
+        ("12:01", "Next step: verify from the client desk"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let y = 480 + i as i32 * 78;
+        x.c.round(
+            100,
+            y + 4,
+            10,
+            10,
+            5.0,
+            if i == 2 && !retest {
+                hex(0xc94452)
+            } else {
+                accent
+            },
+            1.0,
+        );
+        x.t(Face::Mono, 13.0, 124, y, stamp, muted);
+        x.t(Face::Ui, 15.0, 124, y + 26, line, ink);
+    }
+    x.c.round(620, 390, 1230, 500, 14.0, hex(0xffffff), 1.0);
+    x.c.outline(620, 390, 1230, 500, 14.0, 1, hex(0xe0e4eb));
+    x.t(Face::Bold, 19.0, 656, 424, "Diagnostics", ink);
+    x.t(Face::Ui, 15.0, 656, 477, "Target", muted);
+    x.t(
+        Face::Mono,
+        16.0,
+        856,
+        477,
+        "print-west.northwind.example",
+        ink,
+    );
+    x.t(Face::Ui, 15.0, 656, 528, "Service", muted);
+    x.t(Face::Mono, 16.0, 856, 528, "Northwind Print Spooler", ink);
+    x.t(Face::Ui, 15.0, 656, 579, "Last check", muted);
+    x.t(
+        Face::Mono,
+        16.0,
+        856,
+        579,
+        if retest {
+            "12:00:42.000 UTC"
+        } else {
+            "12:00:10.125 UTC"
+        },
+        ink,
+    );
+    x.c.rect(656, 616, 1158, 1, hex(0xe8ebf0));
+    x.t(Face::Bold, 16.0, 656, 652, "Capture marker", muted);
+    x.t(
+        Face::Mono,
+        15.0,
+        656,
+        690,
+        "SUPPORT-REPLAY  /  ALL CONTENT IS MADE UP",
+        accent,
+    );
+    x.c.round(656, 748, 236, 54, 10.0, accent, 1.0);
+    x.t(
+        Face::Bold,
+        15.0,
+        688,
+        766,
+        if retest {
+            "Copy retest result"
+        } else {
+            "Copy error details"
+        },
+        hex(0xffffff),
+    );
+
+    // Error/retest dialog is the visual focus in either frame, with ample contrast and space.
+    let dx = 555;
+    let dy = 635;
+    let dw = 890;
+    let dh = 270;
+    x.c.shadow(dx, dy, dw, dh);
+    x.c.round(dx, dy, dw, dh, 16.0, hex(0xffffff), 1.0);
+    x.c.rect(
+        dx,
+        dy,
+        dw,
+        7,
+        if retest { hex(0x16885d) } else { hex(0xc94452) },
+    );
+    x.t(
+        Face::Bold,
+        22.0,
+        dx + 34,
+        dy + 28,
+        if retest {
+            "Retest complete"
+        } else {
+            "Print queue error"
+        },
+        ink,
+    );
+    x.t(
+        Face::Mono,
+        15.0,
+        dx + 34,
+        dy + 77,
+        if retest {
+            "RETEST PASSED  ·  TEST JOB 8041"
+        } else {
+            "ERROR RECURRED  ·  0x80070005  ·  ACCESS DENIED"
+        },
+        if retest { hex(0x16885d) } else { hex(0xb52c3c) },
+    );
+    x.t(
+        Face::Ui,
+        16.0,
+        dx + 34,
+        dy + 120,
+        if retest {
+            "A fresh test page reached the queue after the service restart."
+        } else {
+            "The print service denied the request after the queue connection reset."
+        },
+        ink,
+    );
+    x.t(
+        Face::Ui,
+        15.0,
+        dx + 34,
+        dy + 156,
+        if retest {
+            "The original error is still attached to case 8041."
+        } else {
+            "Check the service account, then run the same test again."
+        },
+        muted,
+    );
+    x.c.round(
+        dx + 34,
+        dy + 202,
+        178,
+        42,
+        9.0,
+        if retest { hex(0xe5f5ec) } else { hex(0xffeded) },
+        1.0,
+    );
+    x.t(
+        Face::Bold,
+        14.0,
+        dx + 56,
+        dy + 214,
+        if retest { "Verified" } else { "Error details" },
+        if retest { hex(0x16885d) } else { hex(0xb52c3c) },
+    );
+    x.c.round(
+        dx + dw - 220,
+        dy + 198,
+        184,
+        48,
+        10.0,
+        if retest { hex(0x16885d) } else { accent },
+        1.0,
+    );
+    x.t(
+        Face::Bold,
+        15.0,
+        dx + dw - 190,
+        dy + 214,
+        if retest { "Close retest" } else { "Run retest" },
+        hex(0xffffff),
+    );
+
+    Scene {
+        canvas: x.c,
+        process: "Waypoint.exe",
+        title: if retest {
+            "Case 8041 · Retest complete · Waypoint".into()
+        } else {
+            "Case 8041 · Print queue error · Waypoint".into()
+        },
+    }
+}
+
+/// Quiet fictional companion screens for the three-display support replay. The left display's
+/// revision changes often; the laptop remains a support-note draft while the right display is
+/// showing the focused error/retest dialog.
+pub fn support_companion(
+    fonts: &Fonts,
+    at_ms: i64,
+    left: bool,
+    revision: usize,
+    retested: bool,
+) -> Scene {
+    let (w, h) = if left { (1280, 720) } else { (1440, 900) };
+    let mut rng = Rng(0x1f3d_5b79_a6c8_e204 ^ revision as u64);
+    let mut x = Ctx {
+        c: Canvas::new(w, h),
+        f: fonts,
+        r: &mut rng,
+    };
+    x.c.rect(0, 0, w as i32, h as i32, hex(0xf4f6fb));
+    x.c.rect(0, 0, w as i32, 62, hex(0x182238));
+    x.c.round(24, 15, 32, 32, 9.0, hex(0x415bd8), 1.0);
+    x.t(Face::Bold, 20.0, 35, 22, "N", hex(0xffffff));
+    x.t(
+        Face::Bold,
+        18.0,
+        72,
+        23,
+        if left {
+            "Northwind Device Watch"
+        } else {
+            "Support note · Case 8041"
+        },
+        hex(0xffffff),
+    );
+    x.c.round(w as i32 - 252, 15, 226, 32, 16.0, hex(0x6b2d3c), 1.0);
+    x.t(
+        Face::Bold,
+        12.0,
+        w as i32 - 232,
+        24,
+        "SYNTHETIC DEMO DATA",
+        hex(0xffe4e8),
+    );
+    x.t(
+        Face::Ui,
+        14.0,
+        42,
+        112,
+        if left {
+            "Live display activity"
+        } else {
+            "Draft · private to this demo"
+        },
+        hex(0x6c7484),
+    );
+    let clock = rsrewind_core::Timestamp(at_ms)
+        .to_utc()
+        .format("%H:%M:%S%.3fZ")
+        .to_string();
+    x.t(Face::Mono, 12.0, w as i32 - 170, 118, &clock, hex(0x6c7484));
+
+    if left {
+        x.t(
+            Face::Bold,
+            30.0,
+            42,
+            150,
+            "Monitor event stream",
+            hex(0x202636),
+        );
+        x.t(
+            Face::Mono,
+            15.0,
+            42,
+            204,
+            &format!("REVISION {revision:03}  ·  SOURCE: THIS MACHINE"),
+            hex(0x415bd8),
+        );
+        for i in 0..6 {
+            let y = 258 + i * 58;
+            let idx = i as usize;
+            x.c.round(42, y, w as i32 - 84, 44, 10.0, hex(0xffffff), 1.0);
+            x.t(
+                Face::Mono,
+                13.0,
+                62,
+                y + 13,
+                &format!(
+                    "12:00:{:02}.{:03}",
+                    (revision / 25) % 60,
+                    (revision * 40) % 1000
+                ),
+                hex(0x6c7484),
+            );
+            let names = [
+                "queue heartbeat",
+                "device poll",
+                "status refresh",
+                "service probe",
+                "health sample",
+                "activity update",
+            ];
+            x.t(
+                Face::Ui,
+                15.0,
+                252,
+                y + 12,
+                names[(idx + revision) % names.len()],
+                hex(0x202636),
+            );
+            x.c.round(w as i32 - 236, y + 14, 112, 16, 8.0, hex(0xe1e8fb), 1.0);
+            x.t(
+                Face::Bold,
+                11.0,
+                w as i32 - 222,
+                y + 16,
+                "SYNTHETIC",
+                hex(0x415bd8),
+            );
+        }
+        x.t(
+            Face::Ui,
+            14.0,
+            42,
+            h as i32 - 42,
+            "Independent monitor activity · screen contents are made up",
+            hex(0x6c7484),
+        );
+        Scene {
+            canvas: x.c,
+            process: "Waypoint.exe",
+            title: "Device Watch · Northwind Support".into(),
+        }
+    } else {
+        x.t(Face::Bold, 30.0, 42, 150, "Retest summary", hex(0x202636));
+        x.c.round(42, 212, w as i32 - 84, 174, 14.0, hex(0xffffff), 1.0);
+        x.c.outline(42, 212, w as i32 - 84, 174, 14.0, 1, hex(0xe0e4eb));
+        x.t(
+            Face::Bold,
+            18.0,
+            72,
+            244,
+            "Case 8041 · Print queue access",
+            hex(0x202636),
+        );
+        x.t(
+            Face::Ui,
+            16.0,
+            72,
+            294,
+            "Original error: 0x80070005 (access denied)",
+            hex(0x6c7484),
+        );
+        x.t(
+            Face::Ui,
+            16.0,
+            72,
+            330,
+            if retested {
+                "Retest: passed on the right display"
+            } else {
+                "Retest: pending confirmation from the right display"
+            },
+            hex(0x6c7484),
+        );
+        x.c.round(42, 420, w as i32 - 84, 242, 14.0, hex(0xffffff), 1.0);
+        x.t(
+            Face::Bold,
+            18.0,
+            72,
+            454,
+            "Draft for the support handoff",
+            hex(0x202636),
+        );
+        x.t(
+            Face::Ui,
+            15.0,
+            72,
+            500,
+            "Observed: the print queue denied job 8041.",
+            hex(0x202636),
+        );
+        x.t(
+            Face::Ui,
+            15.0,
+            72,
+            536,
+            if retested {
+                "Verified: the same test page reached the queue."
+            } else {
+                "Next: restart the service and submit the same test page."
+            },
+            hex(0x202636),
+        );
+        x.t(
+            Face::Ui,
+            14.0,
+            72,
+            612,
+            "Made-up case, device names, event text and timestamps.",
+            hex(0x6c7484),
+        );
+        Scene {
+            canvas: x.c,
+            process: "Ledger.exe",
+            title: "Support note · Case 8041".into(),
+        }
+    }
+}
