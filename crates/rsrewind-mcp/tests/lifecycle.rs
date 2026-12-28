@@ -43,7 +43,7 @@ fn tools_require_initialize_and_initialized_and_initialize_is_once() -> Fallible
     assert_eq!(replies[2]["error"]["code"], -32600);
     assert_eq!(
         replies[3]["result"]["tools"].as_array().map(Vec::len),
-        Some(8)
+        Some(rsrewind_mcp::tool_names().len() - 1)
     );
     assert_eq!(replies[4]["error"]["code"], -32600);
     Ok(())

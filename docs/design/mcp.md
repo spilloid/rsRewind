@@ -59,9 +59,10 @@ does. Therefore:
 |---|---|---|---|
 | `search` | Full-text search of recognized text, with app/title/time filters, across machines | C0 read | on |
 | `recent` | The latest moments, newest first, paged | C0 | on |
-| `moment_at` | What was on screen at a given time | C0 | on |
+| `moment_at` | One moment or preceding context at a given time | C0 | on |
+| `moments_at_times` | Covering observations per display for up to 16 timestamps | C0 | on |
 | `get_moment` | One moment: time, machine, app, window, recognized text and its line boxes | C0 | on |
-| `get_screenshot` | The picture of one moment (WebP, maximum 4 MiB; no downscaling) | C0, sensitive | **off** until `allow_screenshots` |
+| `get_screenshot` | One original or strictly cropped WebP image (maximum 4 MiB) | C0, sensitive | **off** until `allow_screenshots` |
 | `list_gaps` | When nothing was recorded, and why | C0 | on |
 | `list_sources` | The machines in this history and their spans | C0 | on |
 | `get_status` | Recorder state, OCR backlog, privacy-enforcement note | C0 | on |
@@ -74,7 +75,7 @@ does. Therefore:
 |---|---|
 | `search`, the search box | `search` |
 | `recent`, the room | `recent` |
-| scrubbing to a time | `moment_at` |
+| scrubbing to a time | `moment_at`, `moments_at_times` |
 | the detail pane | `get_moment` |
 | the stage / viewer | `get_screenshot` |
 | `gaps`, gap bands | `list_gaps` |
@@ -107,7 +108,7 @@ does. Therefore:
   `max_age_days` and `sources` are enforced on every tool, including direct calls of hidden tools.
 - Parity: a list of CLI read subcommands must each map to a tool.
 - Logging: a call's log line contains no recognized text.
-- Real executable: all nine workflows on synthetic SQLite/WebP data, persisted pause control, same-connection
+- Real executable: all ten workflows on synthetic SQLite/WebP data, persisted pause control, same-connection
   revocation/re-enable and malformed-config refusal. The CLI parity test classifies every clap subcommand.
 - Lifecycle: pre-initialization tool requests, repeated initialization, negotiated batch handling and oversized/non-UTF8
   input recovery. Protocol specification: [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
@@ -119,3 +120,26 @@ no SDK-based client interoperability test, concurrent cancellation handling, dur
 plane. Calls execute synchronously; a protective pause is completed and logged before writing its response, so a broken
 stdout pipe cannot roll back the pause. Process termination can interrupt operational logging; no durable-audit claim
 is made. C2/C3 tools stay unavailable rather than accepting approval supplied by the agent itself.
+
+## Synthetic support-call protocol check
+
+Run the rsRewind half using the actual CLI binary and temporary SQLite/WebP history.
+
+```sh
+cargo test -p rsrewind-cli --test mcp_stdio support_replay_over_stdio -- --nocapture
+```
+
+For the cross-product check, use the tuldMi `make_support_replay_fixture` ignored integration test with
+`TULDMI_REPLAY_FIXTURE_DIR` set to a new disposable directory. Optionally build a second fixture with
+`TULDMI_REPLAY_REMOTE=off` on another new path. Then pass these environment variables to the rsRewind test.
+
+- `TULDMI_MCP_BIN` points to the matching tuldMi executable.
+- `TULDMI_REPLAY_FIXTURE_DIR` points to the first synthetic library.
+- `TULDMI_REPLAY_REMOTE_OFF_DIR` optionally points to the second synthetic library.
+
+The test obtains the precise segment times from tuldMi's stdio server, makes one rsRewind batch request and
+gets two crops from the same display. One timestamp falls inside a deliberate pause. The test compares the
+exact pixels in both crops, measures tool-message bytes and elapsed time, exercises screenshot denial, and
+prints a synthetic support note when both servers are connected. Measurements omit initialization bytes
+and line separators. Elapsed samples include launching and closing the subprocess. This is a direct
+protocol exercise and does not exercise Claude's UI or model behavior.

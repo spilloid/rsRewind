@@ -4,7 +4,7 @@
 use crate::McpServer;
 use crate::ceiling::{self, Ceiling, moment_id, parse_moment_id, parse_time, time_text};
 use rsrewind_core::{SearchQuery, SourceId, TimelineCursor, Timestamp};
-use rsrewind_query::{History, SourceKind};
+use rsrewind_query::{History, MAX_COVERAGE_DISPLAYS, MAX_COVERAGE_TIMES, PixelRegion, SourceKind};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
@@ -61,6 +61,8 @@ fn ok(text: String, structured: Value, count: usize) -> ToolResult {
 enum Kind {
     Str,
     Bool,
+    Times,
+    Crop,
     Int { min: i64, max: i64 },
 }
 
@@ -147,6 +149,30 @@ const DEFS: &[Def] = &[
         read_only: true,
     },
     Def {
+        name: "moments_at_times",
+        title: "Observed screens at several times",
+        description: "For each timestamp, find one covering observation per shared display.                       A time with no matching observation has no screen evidence.",
+        params: &[
+            p("times", Kind::Times, true, TIME_HELP),
+            p(
+                "include_excerpt",
+                Kind::Bool,
+                false,
+                "Include up to 160 characters of recognized text",
+            ),
+            p(
+                "limit_per_time",
+                Kind::Int {
+                    min: 1,
+                    max: MAX_COVERAGE_DISPLAYS as i64,
+                },
+                false,
+                "Most displays to return per requested time (default 8)",
+            ),
+        ],
+        read_only: true,
+    },
+    Def {
         name: "get_moment",
         title: "Moment details",
         description: "Everything about one moment: time, machine, app, window, and the full recognized text (optionally \
@@ -170,8 +196,16 @@ const DEFS: &[Def] = &[
     Def {
         name: "get_screenshot",
         title: "Moment screenshot",
-        description: "The picture of one moment (WebP). Only available when the person allowed screenshots for agents.",
-        params: &[p("moment", Kind::Str, true, "A moment id (e.g. this:123)")],
+        description: "The picture of one moment (WebP), optionally cropped in original screen pixels.                       Only available when the person allowed screenshots for agents.",
+        params: &[
+            p("moment", Kind::Str, true, "A moment id (e.g. this:123)"),
+            p(
+                "crop",
+                Kind::Crop,
+                false,
+                "Exact pixel rectangle relative to the top left of this image",
+            ),
+        ],
         read_only: true,
     },
     Def {
@@ -238,6 +272,20 @@ fn schema(def: &Def) -> Value {
         let mut s = match param.kind {
             Kind::Str => json!({ "type": "string" }),
             Kind::Bool => json!({ "type": "boolean" }),
+            Kind::Times => json!({
+                "type": "array", "minItems": 1, "maxItems": MAX_COVERAGE_TIMES,
+                "items": { "type": "string", "maxLength": 80 },
+            }),
+            Kind::Crop => json!({
+                "type": "object", "additionalProperties": false,
+                "required": ["x", "y", "width", "height"],
+                "properties": {
+                    "x": { "type": "integer", "minimum": 0, "maximum": u32::MAX },
+                    "y": { "type": "integer", "minimum": 0, "maximum": u32::MAX },
+                    "width": { "type": "integer", "minimum": 1, "maximum": u32::MAX },
+                    "height": { "type": "integer", "minimum": 1, "maximum": u32::MAX },
+                },
+            }),
             Kind::Int { min, max } => json!({ "type": "integer", "minimum": min, "maximum": max }),
         };
         s["description"] = json!(param.description);
@@ -265,9 +313,14 @@ fn output_schema(name: &str) -> Option<Value> {
             json!({"type":"array", "maxItems":100, "items":{"type":"object"}}),
         )],
         "moment_at" => &[("moment", json!({"type":["object", "null"]}))],
+        "moments_at_times" => &[(
+            "results",
+            json!({"type":"array", "maxItems":MAX_COVERAGE_TIMES, "items":{"type":"object"}}),
+        )],
         "get_moment" => &[
             ("moment", json!({"type":"string"})),
             ("time", json!({"type":"string"})),
+            ("captured_at_ms", json!({"type":"integer"})),
             ("machine", json!({"type":"string"})),
             ("app", json!({"type":["string","null"]})),
             ("window", json!({"type":["string","null"]})),
@@ -334,12 +387,21 @@ fn validate(def: &Def, args: &Value) -> Result<(), String> {
                 .as_str()
                 .is_some_and(|s| s.chars().count() <= MAX_ARG_CHARS),
             Kind::Bool => value.is_boolean(),
+            Kind::Times => value.as_array().is_some_and(|times| {
+                (1..=MAX_COVERAGE_TIMES).contains(&times.len())
+                    && times
+                        .iter()
+                        .all(|time| time.as_str().is_some_and(|s| s.len() <= 80))
+            }),
+            Kind::Crop => crop_arg(value).is_some(),
             Kind::Int { min, max } => value.as_i64().is_some_and(|n| (min..=max).contains(&n)),
         };
         if !fine {
             let expected = match param.kind {
                 Kind::Str => format!("a string of at most {MAX_ARG_CHARS} characters"),
                 Kind::Bool => "true or false".to_string(),
+                Kind::Times => format!("an array of 1 to {MAX_COVERAGE_TIMES} timestamps"),
+                Kind::Crop => "an object with nonnegative integer x and y and positive integer width and height".into(),
                 Kind::Int { min, max } => format!("an integer from {min} to {max}"),
             };
             return Err(format!("{}: '{}' must be {expected}", def.name, param.name));
@@ -423,6 +485,7 @@ pub fn call(
         "search" => search(server, ceiling, args, now),
         "recent" => recent(server, ceiling, args, now),
         "moment_at" => moment_at(server, ceiling, args, now),
+        "moments_at_times" => moments_at_times(server, ceiling, args, now),
         "get_moment" => get_moment(server, ceiling, args),
         "get_screenshot" => get_screenshot(server, ceiling, args),
         "list_gaps" => list_gaps(server, ceiling, args, now),
@@ -465,16 +528,14 @@ fn int_arg(args: &Value, key: &str, default: i64) -> i64 {
 /// Display names: "this machine" or the probe's label (with its short id).
 fn machines(history: &History) -> HashMap<Option<SourceId>, String> {
     history
-        .sources()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| {
-            let name = match (s.source, s.label) {
+        .source_labels()
+        .map(|(source, label)| {
+            let name = match (source, label) {
                 (None, _) => "this machine".to_string(),
                 (Some(id), Some(label)) => format!("{label} ({})", id.short()),
                 (Some(id), None) => id.short(),
             };
-            (s.source, name)
+            (source, name)
         })
         .collect()
 }
@@ -521,6 +582,7 @@ fn search(
             json!({
                 "moment": moment_id(h.source, h.visual_state_id),
                 "time": time_text(h.timestamp),
+                "time_ms": h.timestamp.0,
                 "machine": machine(&names, h.source),
                 "app": h.application,
                 "window": h.window_title,
@@ -558,6 +620,8 @@ fn entry_json(
         "moment": moment_id(e.source, e.visual_state_id),
         "from": time_text(e.started_at),
         "until": time_text(e.ended_at),
+        "from_ms": e.started_at.0,
+        "until_ms": e.ended_at.0,
         "machine": machine(names, e.source),
         "app": e.application,
         "window": e.window_title,
@@ -634,7 +698,15 @@ fn moment_at(
     match best.filter(|e| ceiling.admits_time(e.started_at)) {
         Some(e) => ok(
             entry_line(&names, &e),
-            json!({ "moment": entry_json(&names, &e) }),
+            json!({ "moment": ({
+                let mut item = entry_json(&names, &e);
+                item["coverage"] = json!(if e.started_at <= at && at <= e.ended_at {
+                    "observed"
+                } else {
+                    "nearby_context"
+                });
+                item
+            }) }),
             1,
         ),
         None => ok(
@@ -643,6 +715,111 @@ fn moment_at(
             0,
         ),
     }
+}
+
+fn moments_at_times(
+    server: &McpServer,
+    ceiling: &Ceiling,
+    args: &Value,
+    now: chrono::DateTime<chrono::Local>,
+) -> ToolResult {
+    let times = args["times"]
+        .as_array()
+        .ok_or("moments_at_times needs times")?;
+    let times: Vec<Timestamp> = times
+        .iter()
+        .enumerate()
+        .map(|(i, time)| {
+            time.as_str()
+                .and_then(|time| parse_time(time, now).ok())
+                .ok_or_else(|| format!("Timestamp {} could not be read. {TIME_HELP}", i + 1))
+        })
+        .collect::<Result<_, _>>()?;
+    let limit = int_arg(args, "limit_per_time", 8) as usize;
+    let include_excerpt = args["include_excerpt"].as_bool().unwrap_or(false);
+    let history = history(server);
+    let names = machines(&history);
+    let layout = rsrewind_core::viewer_config::read(&server.data.root().join("viewer.toml"))
+        .map(|(_, config)| config)
+        .unwrap_or_default();
+    let labels: HashMap<_, _> = layout
+        .displays
+        .iter()
+        .filter_map(|item| {
+            Some((
+                (item.source.as_str(), item.device.as_str()),
+                item.label.as_deref()?,
+            ))
+        })
+        .collect();
+    let results = history
+        .moments_at_times(
+            &times,
+            |source| ceiling.admits(source),
+            ceiling.oldest,
+            include_excerpt,
+            limit,
+        )
+        .map_err(read_err)?;
+    let mut count = 0;
+    let results: Vec<Value> = results
+        .into_iter()
+        .map(|row| {
+            count += row.displays.len();
+            let status = if !ceiling.admits_time(row.at) {
+                "outside_shared_period"
+            } else if row.displays.is_empty() {
+                "no_evidence"
+            } else {
+                "observed"
+            };
+            let displays: Vec<Value> = row
+                .displays
+                .into_iter()
+                .map(|display| {
+                    let source = display
+                        .source
+                        .map_or_else(|| "this".to_string(), |id| id.to_string());
+                    let label = labels
+                        .get(&(source.as_str(), display.device.as_str()))
+                        .copied()
+                        .unwrap_or(if display.primary {
+                            "Primary display"
+                        } else {
+                            &display.device
+                        });
+                    json!({
+                        "moment": moment_id(display.source, display.visual_state_id),
+                        "source": source,
+                        "event_id": display.event_id.0,
+                        "monitor": display.device,
+                        "display_label": label,
+                        "machine": machine(&names, display.source),
+                        "from_ms": display.started_at.0,
+                        "until_ms": display.ended_at.0,
+                        "captured_at_ms": display.captured_at.0,
+                        "text_status": display.ocr_status,
+                        "excerpt": display.excerpt,
+                    })
+                })
+                .collect();
+            json!({
+                "time_ms": row.at.0,
+                "time": row.at.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                "status": status,
+                "displays": displays,
+                "truncated": row.truncated,
+            })
+        })
+        .collect();
+    ok(
+        format!(
+            "{count} covering observations at {} requested times.",
+            times.len()
+        ),
+        json!({ "results": results }),
+        count,
+    )
 }
 
 /// Looks a moment up and applies the machine and time ceiling to it.
@@ -722,6 +899,7 @@ fn get_moment(server: &McpServer, ceiling: &Ceiling, args: &Value) -> ToolResult
         json!({
             "moment": moment_id(source, d.visual_state_id),
             "time": time_text(d.captured_at),
+            "captured_at_ms": d.captured_at.0,
             "machine": machine(&names, source),
             "app": d.application,
             "window": d.window_title,
@@ -737,25 +915,61 @@ fn get_moment(server: &McpServer, ceiling: &Ceiling, args: &Value) -> ToolResult
     )
 }
 
+fn crop_arg(value: &Value) -> Option<PixelRegion> {
+    let fields = value.as_object()?;
+    if fields.len() != 4 {
+        return None;
+    }
+    let pixel = |name: &str| u32::try_from(fields.get(name)?.as_u64()?).ok();
+    Some(PixelRegion {
+        x: pixel("x")?,
+        y: pixel("y")?,
+        width: pixel("width").filter(|&n| n > 0)?,
+        height: pixel("height").filter(|&n| n > 0)?,
+    })
+}
+
 fn get_screenshot(server: &McpServer, ceiling: &Ceiling, args: &Value) -> ToolResult {
     let history = history(server);
     let names = machines(&history);
     let (source, d) = checked_detail(&history, ceiling, args)?;
-    let bytes = history
-        .frame_bytes(source, &d.media_path)
-        .map_err(read_err)?;
+    let (bytes, caption) = if let Some(value) = args.get("crop") {
+        let region = crop_arg(value).ok_or("Invalid screenshot crop.")?;
+        let bytes = history
+            .cropped_webp(source, &d.media_path, (d.width, d.height), region)
+            .map_err(read_err)?;
+        (
+            bytes,
+            format!(
+                "{} · {} · crop at {}, {} ({}x{})",
+                time_text(d.captured_at),
+                machine(&names, source),
+                region.x,
+                region.y,
+                region.width,
+                region.height
+            ),
+        )
+    } else {
+        let bytes = history
+            .frame_bytes(source, &d.media_path)
+            .map_err(read_err)?;
+        (
+            bytes,
+            format!(
+                "{} · {} · {} — {} ({}x{})",
+                time_text(d.captured_at),
+                machine(&names, source),
+                d.application.as_deref().unwrap_or("?"),
+                d.window_title.as_deref().unwrap_or(""),
+                d.width,
+                d.height
+            ),
+        )
+    };
     if bytes.len() > MAX_SCREENSHOT_BYTES {
         return Err("That picture is too large to send.".into());
     }
-    let caption = format!(
-        "{} · {} · {} — {} ({}x{})",
-        time_text(d.captured_at),
-        machine(&names, source),
-        d.application.as_deref().unwrap_or("?"),
-        d.window_title.as_deref().unwrap_or(""),
-        d.width,
-        d.height
-    );
     Ok(Done {
         tool: "",
         result: json!({

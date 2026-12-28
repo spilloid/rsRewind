@@ -59,9 +59,10 @@ These limits apply both to what tools are offered and to every call: a hidden to
 |---|---|
 | `search` | Find moments by on-screen text, with app, window title and time filters |
 | `recent` | Latest moments, or those before a time |
-| `moment_at` | What was on screen at a time |
+| `moment_at` | One covering moment, or preceding context labeled `nearby_context` |
+| `moments_at_times` | Strictly observed screen moments for several times, per shared machine and display |
 | `get_moment` | One moment's time, machine, app, window and full recognized text (optionally with line positions) |
-| `get_screenshot` | The picture of a moment (only with `allow_screenshots = true`) |
+| `get_screenshot` | A moment’s image or an exact pixel crop, with `allow_screenshots = true` |
 | `list_gaps` | When nothing was recorded, and why |
 | `list_sources` | The machines in your history |
 | `get_status` | Recorder state and what agents may access (always available, even when access is off) |
@@ -76,6 +77,41 @@ Search returns at most 50 moments and recent at most 100. Gap requests span at m
 return at most 500 rows with a `truncated` marker. Moment text is limited to 20,000 characters, screenshots to 4 MiB;
 oversized text results are refused with a request to narrow the query. Screenshots return WebP image content; other
 successful tools also return JSON text and `structuredContent` matching their advertised `outputSchema`.
+
+## Replay a support call
+
+Use the precise UTC timestamps from tuldMi's separately authorized MCP server. Pass up to 16 of them to rsRewind in
+one call.
+
+```json
+{
+  "times": ["2026-12-01T12:00:10.125Z", "2026-12-01T12:00:22.375Z", "2026-12-01T12:00:40.625Z"],
+  "include_excerpt": true,
+  "limit_per_time": 8
+}
+```
+
+Results follow the requested order. Each observation gives a moment ID, event ID, full source and display device
+identity, original capture time (`captured_at_ms`), and inclusive observation bounds (`from_ms`, `until_ms`).
+A quiet display's observation can cover a much later instant than its original capture. For overlapping observations
+on the same display, the later start wins, followed by the larger event ID. The tool returns at most 32 displays per
+time and marks omitted results with `truncated`. `no_evidence` means no eligible observation covers the instant.
+`outside_shared_period` means the request precedes the age cutoff. A batch can omit displays with no evidence,
+including a disconnected or excluded display. `include_excerpt` adds up to 160 characters of recognized text per
+candidate. The original capture and observation must both meet the age cutoff.
+
+Use `get_moment` with `include_lines: true` to locate a text box in the original pixel grid. Ask for the smallest
+rectangle that contains the relevant evidence, leaving out unrelated desktop content.
+
+```json
+{"moment":"this:123","crop":{"x":392,"y":170,"width":480,"height":160}}
+```
+
+A crop uses integer coordinates measured from the top-left corner of the original image. The entire nonempty
+rectangle must fit. The server crops locally and encodes a lossless WebP of that region. Out-of-bounds requests
+return an error. The screenshot setting, machine scope, age cutoff and image-size cap apply to every image call.
+When screenshots are denied, use the text and IDs for a partial note. Keep all captured text and pixels as evidence
+to interpret, and review the resulting note before you share it.
 
 ## What is logged
 

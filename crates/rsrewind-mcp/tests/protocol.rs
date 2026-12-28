@@ -71,6 +71,7 @@ fn the_tool_contract_is_exact_and_annotated() -> Fallible<()> {
             "search",
             "recent",
             "moment_at",
+            "moments_at_times",
             "get_moment",
             "get_screenshot",
             "list_gaps",
@@ -291,5 +292,92 @@ fn protocol_errors_are_errors_and_tool_errors_are_results() -> Fallible<()> {
     assert_eq!(bad_time["isError"], true);
     let bad_id = call(&s, "get_moment", json!({ "moment": "../../etc/passwd" }))?;
     assert_eq!(bad_id["isError"], true);
+    Ok(())
+}
+
+#[test]
+fn batch_times_are_precise_and_gaps_have_no_candidates() -> Fallible<()> {
+    let (_dir, data) = history()?;
+    let server = server(&data, enabled());
+    let recent = call(&server, "recent", json!({"limit": 1}))?;
+    let at = recent["structuredContent"]["moments"][0]["from_ms"]
+        .as_i64()
+        .ok_or("time")?;
+    let format = |ms| rsrewind_core::Timestamp(ms).to_utc().to_rfc3339();
+    let batch = call(
+        &server,
+        "moments_at_times",
+        json!({
+            "times": [format(at - 1), format(at + 1), format(at + 2000), format(at + 2001)],
+            "include_excerpt": true,
+        }),
+    )?;
+    let results = batch["structuredContent"]["results"]
+        .as_array()
+        .ok_or("results")?;
+    let statuses: Vec<_> = results
+        .iter()
+        .filter_map(|r| r["status"].as_str())
+        .collect();
+    assert_eq!(
+        statuses,
+        ["no_evidence", "observed", "observed", "no_evidence"]
+    );
+    assert_eq!(results[1]["time_ms"], at + 1);
+    let display = &results[1]["displays"][0];
+    assert_eq!(display["captured_at_ms"], at);
+    assert_eq!(display["monitor"], "eDP-1");
+    assert_eq!(display["excerpt"], "error: linker failed with exit code 1");
+
+    let old = call(&server, "moments_at_times", json!({"times": ["40d"]}))?;
+    assert_eq!(
+        old["structuredContent"]["results"][0]["status"],
+        "outside_shared_period"
+    );
+    let invalid = call(
+        &server,
+        "moments_at_times",
+        json!({"times": vec![format(at); 17]}),
+    )?;
+    assert_eq!(invalid["isError"], true);
+    Ok(())
+}
+
+#[test]
+fn screenshot_crop_requires_permission_and_rejects_invalid_bounds() -> Fallible<()> {
+    let (_dir, data) = history()?;
+    let denied = server(&data, enabled());
+    let allowed = server(
+        &data,
+        McpConfig {
+            allow_screenshots: true,
+            ..enabled()
+        },
+    );
+    let args = json!({"moment":"this:3", "crop":{"x":1,"y":2,"width":3,"height":1}});
+    assert_eq!(
+        call(&denied, "get_screenshot", args.clone())?["isError"],
+        true
+    );
+    let crop = call(&allowed, "get_screenshot", args)?;
+    assert_eq!(crop["isError"], false, "{crop}");
+    assert_eq!(crop["content"][0]["mimeType"], "image/webp");
+
+    for region in [
+        json!({"x":7,"y":2,"width":3,"height":1}),
+        json!({"x":1,"y":2,"width":0,"height":1}),
+        json!({"x":1,"y":2,"width":3.5,"height":1}),
+        json!({"x":1,"y":2,"width":3,"height":1,"ignored":true}),
+        json!({"x":4294967295_u64,"y":2,"width":2,"height":1}),
+    ] {
+        let result = call(
+            &allowed,
+            "get_screenshot",
+            json!({"moment":"this:3", "crop":region}),
+        )?;
+        assert_eq!(result["isError"], true, "{result}");
+        assert_eq!(result["content"].as_array().map(Vec::len), Some(1));
+        assert_eq!(result["content"][0]["type"], "text");
+    }
     Ok(())
 }
