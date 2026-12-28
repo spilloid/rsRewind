@@ -4,16 +4,23 @@
 //! modify the database even by accident, and callers never write SQL: user text goes through
 //! [`parse_query`] and is bound as a parameter, never spliced into a statement.
 
+mod coverage;
+pub mod diagnostics;
 mod gaps;
 pub mod history;
 pub mod keyframes;
 mod marks;
 mod parse;
+mod region;
 
-pub use history::{History, MediaReader, SourceFilter, SourceInfo, SourceKind, SourceProblem};
+pub use coverage::{Coverage, MAX_COVERAGE_DISPLAYS, MAX_COVERAGE_TIMES, ObservedDisplay};
+pub use history::{
+    History, MediaReader, SourceFilter, SourceInfo, SourceKind, SourceProblem, SourceRefresh,
+};
 pub use keyframes::{Keyframe, KeyframeKind};
 pub use marks::{MAX_MARKS, Mark};
 pub use parse::{FtsExpr, parse_query};
+pub use region::PixelRegion;
 
 use rsrewind_core::{
     DataDir, EventId, Gap, MediaPathError, OcrBlock, SCHEMA_VERSION, SearchHit, SearchQuery,
@@ -62,6 +69,9 @@ pub enum QueryError {
         #[source]
         source: std::io::Error,
     },
+
+    #[error("too many timestamps (maximum {MAX_COVERAGE_TIMES})")]
+    TooManyTimes,
 
     #[error("image error: {0}")]
     Image(String),
@@ -304,25 +314,12 @@ impl QueryDb {
             .map(Timestamp))
     }
 
-    /// Number of observations with a picture and the time they span, counting only those that end at
-    /// or after `since` (all when `None`), with the span clipped to start no earlier than it.
+    /// Number of observations with a picture and their bounds, optionally clipped at `since`.
     pub(crate) fn summary_since(
         &self,
         since: Option<Timestamp>,
     ) -> Result<(u64, Option<Timestamp>, Option<Timestamp>)> {
-        Ok(self.conn.query_row(
-            "SELECT COUNT(*), MAX(MIN(started_at), COALESCE(?1, MIN(started_at))), MAX(ended_at) FROM events
-             WHERE kind = 'observation' AND visual_state_id IS NOT NULL
-               AND (?1 IS NULL OR ended_at >= ?1)",
-            [since.map(|s| s.0)],
-            |row| {
-                Ok((
-                    u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
-                    row.get::<_, Option<i64>>(1)?.map(Timestamp),
-                    row.get::<_, Option<i64>>(2)?.map(Timestamp),
-                ))
-            },
-        )?)
+        summarize(&self.conn, since)
     }
 
     pub fn data_dir(&self) -> &DataDir {
@@ -416,17 +413,23 @@ impl QueryDb {
         limit: u32,
         bound: Option<(i64, i64)>,
     ) -> Result<Vec<TimelineEntry>> {
+        let clause = if bound.is_some() {
+            "AND (e.started_at, e.id) < (?2, ?3)"
+        } else {
+            ""
+        };
         let sql = format!(
             "{TIMELINE_SELECT}
-             WHERE e.kind = 'observation'
-               AND (?1 IS NULL OR (e.started_at, e.id) < (?1, ?2))
-             ORDER BY e.started_at DESC, e.id DESC LIMIT ?3"
+             WHERE e.kind = 'observation' {clause}
+             ORDER BY e.started_at DESC, e.id DESC LIMIT ?1"
         );
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(
-            params![bound.map(|b| b.0), bound.map(|b| b.1), clamp_limit(limit)],
-            |row| self.timeline_entry(row),
-        )?;
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let read = |row: &Row<'_>| self.timeline_entry(row);
+        let limit = clamp_limit(limit);
+        let rows = match bound {
+            Some((at, id)) => stmt.query_map(params![limit, at, id], read)?,
+            None => stmt.query_map(params![limit], read)?,
+        };
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -580,6 +583,25 @@ impl QueryDb {
             }
         }
     }
+}
+
+fn summarize(
+    conn: &Connection,
+    since: Option<Timestamp>,
+) -> Result<(u64, Option<Timestamp>, Option<Timestamp>)> {
+    Ok(conn.query_row(
+            "SELECT COUNT(*), MAX(MIN(started_at), COALESCE(?1, MIN(started_at))), MAX(ended_at) FROM events
+             WHERE kind = 'observation' AND visual_state_id IS NOT NULL
+               AND (?1 IS NULL OR ended_at >= ?1)",
+            [since.map(|s| s.0)],
+            |row| {
+                Ok((
+                    u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                    row.get::<_, Option<i64>>(1)?.map(Timestamp),
+                    row.get::<_, Option<i64>>(2)?.map(Timestamp),
+                ))
+            },
+        )?)
 }
 
 fn schema_version(conn: &Connection) -> Result<u32> {

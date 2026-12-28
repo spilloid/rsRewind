@@ -15,11 +15,15 @@
 //! in [`History::problems`], never guessed at.
 
 use crate::keyframes::{KEYFRAME_SPACING_MS, Keyframe, thin};
-use crate::{Mark, QueryDb, QueryError, Result, clamp_limit};
+use crate::{
+    Coverage, MAX_COVERAGE_DISPLAYS, MAX_COVERAGE_TIMES, Mark, PixelRegion, QueryDb, QueryError,
+    Result, clamp_limit,
+};
 use rsrewind_core::{
     BgraFrame, DataDir, Gap, MediaPathError, SearchHit, SearchQuery, SourceId, TimelineCursor,
     TimelineEntry, Timestamp, VisualDetail, VisualStateId,
 };
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use std::cmp::Ordering;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -94,6 +98,89 @@ pub struct SourceInfo {
 pub struct SourceProblem {
     pub data_dir: PathBuf,
     pub reason: String,
+}
+
+/// State for polling summary counts and bounds from a long-lived `History`.
+#[derive(Default)]
+pub struct SourceRefresh {
+    summaries: Vec<ObservationSummary>,
+}
+
+#[derive(Clone, Copy)]
+struct ObservationSummary {
+    high_id: i64,
+    fence: i64,
+    count: u64,
+    first: Option<Timestamp>,
+    last: Option<Timestamp>,
+}
+
+impl ObservationSummary {
+    fn read(db: &QueryDb, previous: Option<Self>, recount: bool) -> Result<Self> {
+        let conn = Transaction::new_unchecked(&db.conn, TransactionBehavior::Deferred)?;
+        let high_id = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM events", [], |row| {
+            row.get(0)
+        })?;
+        let fence = conn.query_row(
+            "SELECT COALESCE(MAX(id), 0) FROM deletion_fences",
+            [],
+            |row| row.get(0),
+        )?;
+        let first = conn
+            .prepare_cached(
+                "SELECT started_at FROM events WHERE kind = 'observation'
+             AND visual_state_id IS NOT NULL ORDER BY started_at LIMIT 1",
+            )?
+            .query_row([], |row| row.get::<_, i64>(0))
+            .optional()?
+            .map(Timestamp);
+
+        let (count, last) = match previous {
+            Some(prev)
+                if !recount
+                    && first == prev.first
+                    && high_id >= prev.high_id
+                    && fence == prev.fence =>
+            {
+                let appended: i64 = conn
+                    .prepare_cached(
+                        "SELECT COUNT(*) FROM events NOT INDEXED WHERE id > ?1
+                     AND kind = 'observation' AND visual_state_id IS NOT NULL",
+                    )?
+                    .query_row([prev.high_id], |row| row.get(0))?;
+                let end = conn
+                    .prepare_cached(
+                        "SELECT MAX(e.ended_at) FROM monitors m
+                     JOIN events e ON e.id = (
+                         SELECT x.id FROM events x WHERE x.monitor_id = m.id
+                           AND x.kind = 'observation' AND x.visual_state_id IS NOT NULL
+                         ORDER BY x.id DESC LIMIT 1
+                     )",
+                    )?
+                    .query_row([], |row| row.get::<_, Option<i64>>(0))?
+                    .map(Timestamp);
+                // Older observations may end later after a clock step or an overlapping import.
+                // Preserve the exact maximum already seen while checking the extendable rows.
+                (
+                    prev.count
+                        .saturating_add(u64::try_from(appended).unwrap_or(0)),
+                    prev.last.max(end),
+                )
+            }
+            _ => {
+                let (count, _, last) = crate::summarize(&conn, None)?;
+                (count, last)
+            }
+        };
+        conn.commit()?;
+        Ok(Self {
+            high_id,
+            fence,
+            count,
+            first,
+            last,
+        })
+    }
 }
 
 struct Lane {
@@ -287,13 +374,20 @@ impl History {
             for lane in self.lanes(filter) {
                 let seen = entries
                     .iter()
-                    .filter(|e| e.source == lane.source)
+                    .filter(|e| e.source == lane.source && e.ended_at >= at)
                     .filter_map(|e| e.monitor.as_deref())
                     .collect::<std::collections::HashSet<_>>();
                 // In the common case every display has a recent event. Avoid scanning older
                 // history for spans then, especially while scrubbing a single display.
                 if (seen.len() as i64) < lane.db.monitor_count()? {
-                    entries.extend(lane.db.covering(at, crate::MAX_LIMIT)?);
+                    for display in
+                        lane.db
+                            .covering_displays(at, None, false, crate::MAX_LIMIT as usize)?
+                    {
+                        if let Some(entry) = lane.db.observation(display.event_id)? {
+                            entries.push(entry);
+                        }
+                    }
                 }
             }
         }
@@ -301,6 +395,121 @@ impl History {
         entries.sort_by_key(TimelineEntry::cursor);
         entries.dedup_by_key(|e| e.cursor());
         Ok(entries)
+    }
+
+    /// One strictly covering observation per permitted source and full display identity.
+    /// Times remain in request order, including duplicates. Results are capped per time.
+    pub fn moments_at_times(
+        &self,
+        times: &[Timestamp],
+        permits: impl Fn(Option<SourceId>) -> bool,
+        oldest: Option<Timestamp>,
+        include_excerpt: bool,
+        limit: usize,
+    ) -> Result<Vec<Coverage>> {
+        if times.len() > MAX_COVERAGE_TIMES {
+            return Err(QueryError::TooManyTimes);
+        }
+        let limit = limit.clamp(1, MAX_COVERAGE_DISPLAYS);
+        times
+            .iter()
+            .map(|&at| {
+                let mut displays = Vec::new();
+                if oldest.is_none_or(|cutoff| at >= cutoff) {
+                    for lane in self.lanes.iter().filter(|lane| permits(lane.source)) {
+                        displays.extend(lane.db.covering_displays(
+                            at,
+                            oldest,
+                            include_excerpt,
+                            limit + 1 - displays.len(),
+                        )?);
+                        if displays.len() > limit {
+                            break;
+                        }
+                    }
+                }
+                let truncated = displays.len() > limit;
+                displays.truncate(limit);
+                Ok(Coverage {
+                    at,
+                    displays,
+                    truncated,
+                })
+            })
+            .collect()
+    }
+
+    /// Database revisions from the same long-lived read connections. A changed revision can
+    /// mean observation extension, deletion, metadata, or late OCR, even without a new row.
+    pub fn revisions(&self) -> Result<Vec<i64>> {
+        self.lanes
+            .iter()
+            .map(|lane| {
+                Ok(lane
+                    .db
+                    .conn
+                    .pragma_query_value(None, "data_version", |row| row.get(0))?)
+            })
+            .collect()
+    }
+
+    /// Read fresh bounds and counts. New events use an indexed append range between exact
+    /// counts. Recorder deletion fences and changes to the earliest event force an exact count.
+    /// Reset `cache` when replacing this `History` with new connections.
+    pub fn refresh_sources(
+        &self,
+        cache: &mut SourceRefresh,
+        recount: bool,
+    ) -> Result<Vec<SourceInfo>> {
+        let summaries = self
+            .lanes
+            .iter()
+            .enumerate()
+            .map(|(i, lane)| {
+                ObservationSummary::read(&lane.db, cache.summaries.get(i).copied(), recount)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let sources = self
+            .lanes
+            .iter()
+            .zip(&summaries)
+            .map(|(lane, summary)| SourceInfo {
+                source: lane.source,
+                kind: lane.kind,
+                label: lane.label.clone(),
+                data_dir: lane.db.data_dir().root().to_path_buf(),
+                observations: summary.count,
+                first: summary.first,
+                last: summary.last,
+            })
+            .collect();
+        cache.summaries = summaries;
+        Ok(sources)
+    }
+
+    /// Latest known display arrangement, grouped by source and ordered left to right.
+    /// Top comes first when displays share a left edge. Missing geometry goes last
+    /// and ties use the store's registration order. Device identity is always the full name.
+    pub fn display_layout(&self) -> Result<Vec<(Option<SourceId>, String)>> {
+        let mut layout = Vec::new();
+        for lane in &self.lanes {
+            let mut statement = lane.db.conn.prepare_cached(
+                r#"SELECT device_name FROM monitors WHERE device_name IS NOT NULL
+                   ORDER BY ("left" IS NULL OR "top" IS NULL), "left", "top", id"#,
+            )?;
+            let devices = statement.query_map([], |row| Ok((lane.source, row.get(0)?)))?;
+            for device in devices {
+                layout.push(device?);
+            }
+        }
+        Ok(layout)
+    }
+
+    /// Display labels without doing a history count.
+    pub fn source_labels(&self) -> impl Iterator<Item = (Option<SourceId>, Option<&str>)> {
+        self.lanes
+            .iter()
+            .map(|lane| (lane.source, lane.label.as_deref()))
     }
 
     /// The observation covering `at` (latest-started across sources if several do), otherwise the
@@ -494,6 +703,31 @@ impl History {
     /// Shorthand for [`MediaReader::frame_bytes`].
     pub fn frame_bytes(&self, source: Option<SourceId>, media_path: &str) -> Result<Vec<u8>> {
         self.media().frame_bytes(source, media_path)
+    }
+
+    /// Re-encode only the requested pixels. A mismatched image size could refer to a
+    /// different display state, so reject it before encoding.
+    pub fn cropped_webp(
+        &self,
+        source: Option<SourceId>,
+        media_path: &str,
+        original_size: (u32, u32),
+        region: PixelRegion,
+    ) -> Result<Vec<u8>> {
+        if !region.fits(original_size.0, original_size.1) {
+            return Err(QueryError::Image(
+                "crop is outside the original image".into(),
+            ));
+        }
+        let frame = self.media().frame(source, media_path)?;
+        if (frame.width, frame.height) != original_size {
+            return Err(QueryError::Image("stored image dimensions differ".into()));
+        }
+        let rgba = region.rgba(&frame)?;
+        let bytes = webp::Encoder::from_rgba(&rgba, region.width, region.height)
+            .encode_simple(true, 80.0)
+            .map_err(|_| QueryError::Image("could not encode the crop".into()))?;
+        Ok(bytes.to_vec())
     }
 
     fn lanes(&self, filter: SourceFilter) -> impl Iterator<Item = &Lane> {
@@ -729,6 +963,59 @@ mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn layout_tracks_geometry_and_keeps_source_identity()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let temp = tempfile::tempdir()?;
+        let data = DataDir::new(temp.path());
+        let replica_id = SourceId::from_bytes([3; 16]);
+        let replica = data
+            .source_dir(&replica_id.to_string())
+            .ok_or("replica dir")?;
+        drop(rsrewind_storage::Store::open(&data)?);
+        drop(rsrewind_storage::Store::open(&replica)?);
+        let writer = rusqlite::Connection::open(data.database())?;
+        writer.execute_batch(
+            "INSERT INTO monitors VALUES
+                (1,'aa-right-external-device',16,16,16,0,96,0,1),
+                (2,'zz-left-external-device',16,16,-16,0,96,0,1),
+                (3,'mm-macbook-display-device',16,16,0,0,96,1,1);
+             DELETE FROM schema_migrations WHERE version > 1;",
+        )?;
+        let remote = rusqlite::Connection::open(replica.database())?;
+        remote.execute(
+            "INSERT INTO settings (key,value) VALUES ('source.role','replica'),('source.id',?1)",
+            [replica_id.to_string()],
+        )?;
+        remote.execute(
+            "INSERT INTO monitors VALUES (1,'zz-left-external-device',16,16,0,0,96,1,1)",
+            [],
+        )?;
+
+        let history = History::open(&data);
+        assert_eq!(history.own_schema(), Some(1));
+        assert_eq!(
+            history.display_layout()?,
+            [
+                (None, "zz-left-external-device".into()),
+                (None, "mm-macbook-display-device".into()),
+                (None, "aa-right-external-device".into()),
+                (Some(replica_id), "zz-left-external-device".into()),
+            ]
+        );
+
+        writer.execute(
+            r#"UPDATE monitors SET "left" = -32, last_seen_at = 2 WHERE id = 1"#,
+            [],
+        )?;
+        let layout = history.display_layout()?;
+        assert_eq!(
+            layout.first().map(|(_, device)| device.as_str()),
+            Some("aa-right-external-device")
+        );
         Ok(())
     }
 
