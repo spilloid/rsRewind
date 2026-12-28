@@ -43,3 +43,52 @@ jobs:
             dist/macos-linked-libraries.txt
           if-no-files-found: error
           retention-days: 14
+
+  intel-preview:
+    name: Intel tests and verified preview disk image
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require Intel hardware
+        run: test "$(uname -m)" = x86_64
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: cargo build --locked --release -p rsrewind-cli --target x86_64-apple-darwin
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: cargo about generate about.hbs --fail -o THIRD-PARTY-NOTICES.html
+      - name: Verify package, replay marker and viewer options
+        run: |
+          set -euo pipefail
+          ./scripts/package-macos.sh target/x86_64-apple-darwin/release/rsrewind
+          contents=dist/rsRewind.app/Contents
+          exe="$contents/MacOS/rsrewind"
+          printf 'rsRewind local-replay-v1\n' | cmp - "$contents/Resources/replay-v1.marker"
+          test "$(lipo -archs "$exe")" = x86_64
+          version=$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")
+          test "$("$exe" --version)" = "rsrewind $version"
+          "$exe" ui --help | grep -- '--at-ms'
+          "$exe" ui --help | grep -- '--settings'
+          ./scripts/package-macos-dmg.sh "$version"
+          cd dist
+          dmg="rsrewind-v$version-macos-x86_64.dmg"
+          shasum -a 256 "$dmg" > "$dmg.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rsRewind-macos-intel-preview
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 14
