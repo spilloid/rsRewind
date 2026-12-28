@@ -32,9 +32,16 @@ private func displays() -> [Display]? {
     guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return nil }
     var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
     guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return nil }
+    // Preserve the flattened pixel coordinates used for window intersection, but construct
+    // them in physical left-to-right order for both capture and window facts.
+    let active = ids.prefix(Int(count)).map { ($0, CGDisplayBounds($0)) }
+    guard active.allSatisfy({ $0.1.minX.isFinite && $0.1.minY.isFinite }) else { return nil }
+    let ordered = active.sorted { a, b in
+        a.1.minX == b.1.minX ? a.1.minY < b.1.minY : a.1.minX < b.1.minX
+    }
     var x = 0
-    return ids.prefix(Int(count)).map { id in
-        let d = Display(id: id, bounds: CGDisplayBounds(id), x: x, width: CGDisplayPixelsWide(id), height: CGDisplayPixelsHigh(id))
+    return ordered.map { id, bounds in
+        let d = Display(id: id, bounds: bounds, x: x, width: CGDisplayPixelsWide(id), height: CGDisplayPixelsHigh(id))
         x += d.width
         return d
     }
@@ -50,12 +57,13 @@ private func geometryUsable(_ ds: [Display]) -> Bool {
             && d.bounds.width > 0 && d.bounds.height > 0
     }
 }
+private func displayFact(_ d: Display, _ name: String) -> [String: Any] {
+    return ["device_name": name, "x": d.x, "min_x": Double(d.bounds.minX), "min_y": Double(d.bounds.minY),
+            "width_pt": Double(d.bounds.width), "height_pt": Double(d.bounds.height),
+            "width_px": d.width, "height_px": d.height]
+}
 private func displayFacts(_ ds: [Display]) -> [[String: Any]] {
-    return ds.map { d -> [String: Any] in
-        return ["x": d.x, "min_x": Double(d.bounds.minX), "min_y": Double(d.bounds.minY),
-                "width_pt": Double(d.bounds.width), "height_pt": Double(d.bounds.height),
-                "width_px": d.width, "height_px": d.height]
-    }
+    return ds.map { displayFact($0, deviceName($0.id) ?? "") }
 }
 private func deviceName(_ id: CGDirectDisplayID) -> String? {
     guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
@@ -71,7 +79,7 @@ private func deviceName(_ id: CGDirectDisplayID) -> String? {
             "device_name": name, "left": d.x, "top": 0, "width": d.width, "height": d.height,
             "dpi": Int(96 * d.sx), "primary": d.id == CGMainDisplayID()
         ]
-        facts.append(["id": d.id, "info": info])
+        facts.append(["id": d.id, "info": info, "layout": displayFact(d, name)])
     }
     return json(facts)
 }
@@ -289,6 +297,35 @@ private final class PixelRenderer {
     return pixelProbe(context) ? 1 : -2
 }
 
+// This title is a protocol token. Keep it set before a viewer displays private transcript text.
+private let protectedReplayTitle = "rsRewind — Private conversation"
+private let rewindBundleID = "us.spillerstech.rsrewind"
+
+private func isRewindApplication(_ pid: Int32) -> Bool {
+    guard let owner = NSRunningApplication(processIdentifier: pid) else { return false }
+    return owner.bundleIdentifier == rewindBundleID
+        || owner.executableURL?.lastPathComponent.lowercased() == "rsrewind"
+}
+
+/// The display must be clear of protected windows throughout capture. Removing a window
+/// from the ScreenCaptureKit filter would expose content occluded by that window.
+private func replayDisplayIsClear(_ display: CGDirectDisplayID) -> Bool {
+    guard let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+        as? [[String: Any]] else { return false }
+    let displayBounds = CGDisplayBounds(display)
+    for window in list {
+        let title = window[kCGWindowName as String] as? String
+        let owner = (window[kCGWindowOwnerName as String] as? String)?.lowercased()
+        let identifiable = owner == "rsrewind" || ownerPid(window).map(isRewindApplication) == true
+        let missingTitle = title?.isEmpty ?? true
+        // A reserved title is enough even when macOS has not provided its owner.
+        guard title == protectedReplayTitle || (identifiable && missingTitle) else { continue }
+        guard let bounds = boundsOf(window) else { return false }
+        if bounds.intersects(displayBounds) { return false }
+    }
+    return true
+}
+
 // Failure codes. They must equal `macos_facts::frame_reason`; a Rust test reads these lines.
 private let FRAME_NO_PERMISSION: Int32 = 1
 private let FRAME_OS_TOO_OLD: Int32 = 2
@@ -299,6 +336,7 @@ private let FRAME_TIMEOUT: Int32 = 6
 private let FRAME_NO_IMAGE: Int32 = 7
 private let FRAME_BAD_SIZE: Int32 = 8
 private let FRAME_DRAW: Int32 = 9
+private let FRAME_REPLAY_WINDOW: Int32 = 10
 @_cdecl("rs_capture_frame") public func frame(_ id: UInt32, _ name: UnsafePointer<CChar>, _ width: UnsafeMutablePointer<UInt32>, _ height: UnsafeMutablePointer<UInt32>, _ length: UnsafeMutablePointer<Int>, _ reason: UnsafeMutablePointer<Int32>, _ osCode: UnsafeMutablePointer<Int>, _ backend: UnsafeMutablePointer<Int32>) -> UnsafeMutableRawPointer? {
     reason.pointee = 0
     osCode.pointee = 0
@@ -314,11 +352,20 @@ private let FRAME_DRAW: Int32 = 9
         config.width = CGDisplayPixelsWide(id)
         config.height = CGDisplayPixelsHigh(id)
         config.showsCursor = true
+        guard replayDisplayIsClear(id) else {
+            result.fail(FRAME_REPLAY_WINDOW, nil)
+            done.signal()
+            return
+        }
         let filter = SCContentFilter(display: display, excludingWindows: [])
         // A display ID can be reassigned while ScreenCaptureKit builds the filter.
         guard deviceName(id) == expectedName else { result.fail(FRAME_DISPLAY_NOT_FOUND, nil); done.signal(); return }
         SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, error in
-            if let image = image { result.set(image) } else { result.fail(FRAME_SCREENSHOT, error) }
+            if replayDisplayIsClear(id) {
+                if let image = image { result.set(image) } else { result.fail(FRAME_SCREENSHOT, error) }
+            } else {
+                result.fail(FRAME_REPLAY_WINDOW, nil)
+            }
             done.signal()
         }
     }

@@ -93,6 +93,7 @@ pub struct WindowSnapshot {
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct RawDisplay {
+    pub device_name: String,
     pub x: i64,
     pub min_x: f64,
     pub min_y: f64,
@@ -100,6 +101,20 @@ pub struct RawDisplay {
     pub height_pt: f64,
     pub width_px: i64,
     pub height_px: i64,
+}
+
+/// A map used for privacy decisions is valid only while the same physical devices
+/// still occupy the same point and pixel rectangles, including the flattened offsets.
+pub fn same_layout(expected: &[RawDisplay], current: &[RawDisplay]) -> bool {
+    !expected.is_empty()
+        && expected == current
+        && expected.iter().enumerate().all(|(i, d)| {
+            !d.device_name.is_empty()
+                && display_usable(d)
+                && expected[..i]
+                    .iter()
+                    .all(|other| other.device_name != d.device_name)
+        })
 }
 
 /// A rectangle in global points (`kCGWindowBounds`).
@@ -706,6 +721,7 @@ pub mod frame_reason {
     pub const NO_IMAGE: i32 = 7;
     pub const BAD_SIZE: i32 = 8;
     pub const DRAW: i32 = 9;
+    pub const REPLAY_WINDOW: i32 = 10;
 }
 
 /// A content-free sentence for a failed frame capture. `os_code` is the `NSError` code where the
@@ -724,6 +740,7 @@ pub fn frame_failure(reason: i32, os_code: i64) -> String {
         NO_IMAGE => "ScreenCaptureKit returned no image",
         BAD_SIZE => "the captured image has an unusable size",
         DRAW => "the captured image could not be converted to BGRA",
+        REPLAY_WINDOW => "a private conversation window may be visible on this display",
         _ => "ScreenCaptureKit capture failed for an unknown reason",
     };
     if os_code != 0 {
@@ -749,6 +766,7 @@ mod tests {
     fn displays() -> Vec<RawDisplay> {
         vec![
             RawDisplay {
+                device_name: "laptop".into(),
                 x: 0,
                 min_x: 0.0,
                 min_y: 0.0,
@@ -758,6 +776,7 @@ mod tests {
                 height_px: 1800,
             },
             RawDisplay {
+                device_name: "external".into(),
                 x: 2880,
                 min_x: 1440.0,
                 min_y: 0.0,
@@ -767,6 +786,33 @@ mod tests {
                 height_px: 1080,
             },
         ]
+    }
+
+    #[test]
+    fn privacy_layout_rejects_identical_displays_swapping_slots_and_scale_changes() {
+        let mut layout = displays();
+        let mut left = layout[1].clone();
+        left.device_name = "left".into();
+        left.x = 0;
+        left.min_x = 0.0;
+        layout[0].min_x = 1247.0;
+        layout[0].min_y = 1080.0;
+        layout[0].x = 1920;
+        layout[1].min_x = 1920.0;
+        layout[1].x = 4800;
+        layout.insert(0, left);
+        assert!(same_layout(&layout, &layout));
+        let mut changed = layout.clone();
+        changed[0].device_name = layout[2].device_name.clone();
+        changed[2].device_name = layout[0].device_name.clone();
+        assert!(!same_layout(&layout, &changed));
+        assert!(!same_layout(&layout, &layout[..2]));
+        assert!(!same_layout(&[], &[]));
+        changed = layout.clone();
+        changed[1].width_pt *= 2.0;
+        assert!(!same_layout(&layout, &changed));
+        changed[1].device_name.clear();
+        assert!(!same_layout(&changed, &changed));
     }
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Option<RawRect> {
@@ -1130,6 +1176,7 @@ mod tests {
             ("NO_IMAGE", frame_reason::NO_IMAGE),
             ("BAD_SIZE", frame_reason::BAD_SIZE),
             ("DRAW", frame_reason::DRAW),
+            ("REPLAY_WINDOW", frame_reason::REPLAY_WINDOW),
         ];
         let mut swift = Vec::new();
         for line in SWIFT.lines() {

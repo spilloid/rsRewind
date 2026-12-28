@@ -120,6 +120,8 @@ pub struct Desktop {
     pub window_queries: usize,
     /// Makes every frame poll fail (a broken grant, a lock screen on macOS).
     pub capture_fails: bool,
+    /// Limits a scripted capture failure to a single display.
+    pub failing_display: Option<DisplayHandle>,
     /// The message a failed `visible_windows` carries (default: a fixed sentence). Tests put
     /// title-like text here to prove fault text never reaches a log line.
     pub window_fault: Option<String>,
@@ -212,7 +214,7 @@ impl FrameSource for FakeFrames {
     fn latest_frame(&mut self) -> Result<Option<BgraFrame>, PlatformFault> {
         let mut desktop = lock(&self.desktop);
         *desktop.polls.entry(self.display).or_default() += 1;
-        if desktop.capture_fails {
+        if desktop.capture_fails || desktop.failing_display == Some(self.display) {
             return Err(PlatformFault::new("scripted capture failure", true));
         }
         Ok(desktop

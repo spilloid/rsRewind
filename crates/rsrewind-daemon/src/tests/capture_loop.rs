@@ -509,6 +509,33 @@ fn unknown_idle_and_failing_capture_are_reported_as_such() -> TestResult {
 }
 
 #[test]
+fn capture_failure_breaks_observation_even_when_the_picture_returns_unchanged() {
+    let mut h = harness(2, Capabilities::WINDOWS);
+    h.desktop().show(display(0), frame(1));
+    h.desktop().show(display(1), frame(2));
+    h.tick(REC);
+    let mut initial = h.drain();
+    initial.sort();
+    assert_eq!(initial, ["state DISPLAY1 #1", "state DISPLAY2 #2"]);
+
+    // The other display can continue recording while this one is inaccessible.
+    h.desktop().failing_display = Some(display(0));
+    h.tick(REC);
+    assert_eq!(h.drain(), ["extend DISPLAY2"]);
+
+    // Restarted capture can temporarily return no picture. It still cannot extend the old one.
+    h.desktop().failing_display = None;
+    h.tick(REC);
+    assert_eq!(h.drain(), ["extend DISPLAY2"]);
+
+    h.desktop().show(display(0), frame(1));
+    h.tick(REC);
+    let mut recovered = h.drain();
+    recovered.sort();
+    assert_eq!(recovered, ["extend DISPLAY2", "state DISPLAY1 #1"]);
+}
+
+#[test]
 fn expected_pauses_in_saving_are_not_faults() -> TestResult {
     let mut h = harness(1, Capabilities::WINDOWS);
     h.desktop().idle_ms = Some(61_000);

@@ -2,8 +2,8 @@
 //! freed here. The bridge reports raw facts; [`crate::macos_facts`] decides what they mean.
 use crate::VisibleWindow;
 use crate::macos_facts::{
-    self, OwnIdentity, RuleNeeds, SessionFacts, SessionUnknown, WindowList, WindowListError,
-    WindowSnapshot,
+    self, OwnIdentity, RawDisplay, RuleNeeds, SessionFacts, SessionUnknown, WindowList,
+    WindowListError, WindowSnapshot,
 };
 use rsrewind_core::{BgraFrame, MonitorInfo};
 use serde::Deserialize;
@@ -61,6 +61,7 @@ fn decode<T: serde::de::DeserializeOwned>(p: *mut c_char) -> Result<T, String> {
 pub struct Display {
     pub id: u32,
     pub info: MonitorInfo,
+    pub layout: RawDisplay,
 }
 pub fn monitors() -> Result<Vec<Display>, String> {
     // SAFETY: no inputs; returned allocation is handled by decode.
@@ -74,9 +75,22 @@ fn window_snapshot() -> Result<WindowSnapshot, WindowListError> {
 /// The visible windows with how they were obtained, or why the list is unknown. `needs` says
 /// which rule kinds are configured (see [`macos_facts::classify_windows`]).
 pub fn window_list(needs: RuleNeeds) -> Result<WindowList, WindowListError> {
+    window_list_in_layout(needs, None)
+}
+
+/// Refuse to apply window exclusions against cached coordinates after a reconfiguration.
+pub fn window_list_in_layout(
+    needs: RuleNeeds,
+    layout: Option<&[RawDisplay]>,
+) -> Result<WindowList, WindowListError> {
     static OWN: OnceLock<OwnIdentity> = OnceLock::new();
     let own = OWN.get_or_init(OwnIdentity::current);
-    macos_facts::classify_windows(&window_snapshot()?, needs, own)
+    let snapshot = window_snapshot()?;
+    let list = macos_facts::classify_windows(&snapshot, needs, own)?;
+    if layout.is_some_and(|expected| !macos_facts::same_layout(expected, &snapshot.displays)) {
+        return Err(WindowListError::BadDisplayGeometry);
+    }
+    Ok(list)
 }
 pub fn visible_windows(needs: RuleNeeds) -> Result<Vec<VisibleWindow>, WindowListError> {
     window_list(needs).map(|list| list.windows)
@@ -114,7 +128,25 @@ fn report_backend(backend: i32) {
 /// One frame of display `id`. Refused, before and after the capture, unless the session is
 /// active (the lock screen must never be captured, nor a frame taken just as it appeared).
 pub fn capture(id: u32, device_name: &str) -> Result<BgraFrame, String> {
-    session_idle().map_err(|why| format!("not capturing: {why}"))?;
+    capture_in_layout(id, device_name, None)
+}
+
+fn check_session(layout: Option<&[RawDisplay]>) -> Result<(), String> {
+    let facts = session_facts().map_err(|why| why.to_string())?;
+    macos_facts::classify_session(&facts).map_err(|why| why.to_string())?;
+    if layout.is_some_and(|expected| !macos_facts::same_layout(expected, &facts.displays)) {
+        return Err("display layout changed during capture".to_owned());
+    }
+    Ok(())
+}
+
+/// Both session snapshots must still match the layout used to place visible windows.
+pub fn capture_in_layout(
+    id: u32,
+    device_name: &str,
+    layout: Option<&[RawDisplay]>,
+) -> Result<BgraFrame, String> {
+    check_session(layout).map_err(|why| format!("not capturing: {why}"))?;
     let device_name = CString::new(device_name).map_err(|_| "invalid macOS display name")?;
     let (mut width, mut height, mut length, mut reason, mut os_code) = (0, 0, 0, 0, 0);
     let mut backend = 0;
@@ -152,7 +184,7 @@ pub fn capture(id: u32, device_name: &str) -> Result<BgraFrame, String> {
         return Err("invalid ScreenCaptureKit frame geometry".into());
     }
     // The session may have locked while the screenshot was taken: drop the frame, never store it.
-    session_idle().map_err(|why| format!("frame discarded: {why}"))?;
+    check_session(layout).map_err(|why| format!("frame discarded: {why}"))?;
     report_backend(backend);
     Ok(BgraFrame {
         width,

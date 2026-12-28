@@ -394,6 +394,9 @@ impl Recorder {
             Ok(Vec::new())
         };
         if windows.is_err() {
+            // On Mac the list is unknown if the desktop moved since enumeration.
+            // Refresh before the next tick instead of retrying a stale map for 30s.
+            self.next_monitor_refresh = self.backends.clock.monotonic();
             // Counted once per tick (privacy_skips counts it once per monitor). The fault's text
             // is not kept or logged (see `observe_health`).
             counters::bump(&self.counters.window_list_unknown_ticks);
@@ -554,6 +557,8 @@ impl Recorder {
                         tracing::warn!(device, %error, "could not start capture");
                     }
                     slot.failing = true;
+                    slot.persisted = None;
+                    slot.last_frame = None;
                     result.capture_failed = true;
                     return result;
                 }
@@ -583,7 +588,13 @@ impl Recorder {
                     slot.failing = true;
                     result.capture_failed = true;
                     slot.capturer = None;
+                    // A failed poll is a break in observation. Clearing both values keeps
+                    // a stale image out of this tick and forces a new state after recovery,
+                    // even if the recovered frame has the same fingerprint.
+                    slot.persisted = None;
+                    slot.last_frame = None;
                     self.next_monitor_refresh = self.backends.clock.monotonic();
+                    return result;
                 }
             }
         }
@@ -650,9 +661,7 @@ impl Recorder {
                 if send_job(&self.jobs, &self.handoff, job).is_err() {
                     counters::bump(&self.counters.dropped_queue_full);
                 }
-                // Extending the previous picture while capture is failing is not evidence that
-                // anything current is being saved.
-                result.saving = !result.capture_failed;
+                result.saving = true;
             }
             MonitorAction::Skip(reason) => {
                 slot.persisted = None;
