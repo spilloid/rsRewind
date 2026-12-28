@@ -128,6 +128,7 @@ pub enum Action {
     /// First click arms, second click within [`CONFIRM_WINDOW`] deletes.
     Forget(u32),
     OpenWindow,
+    Settings,
     StartRecorder,
     StopRecorder,
     Quit,
@@ -144,6 +145,7 @@ impl Action {
             Self::Resume => v(&["resume"]),
             Self::Forget(minutes) => v(&["forget", &format!("{minutes}m"), "--yes"]),
             Self::OpenWindow => v(&["ui"]),
+            Self::Settings => v(&["ui", "--settings"]),
             Self::StartRecorder => v(&["start"]),
             Self::StopRecorder => v(&["stop"]),
             Self::Quit => None,
@@ -251,6 +253,7 @@ pub fn menu(status: &Status, armed: Option<Armed>, now: Instant) -> Vec<Item> {
     }
     items.push(Item::Separator);
     items.push(button("Open rsRewind", Action::OpenWindow, true));
+    items.push(button("Settings…", Action::Settings, true));
     if running {
         items.push(button("Stop the recorder", Action::StopRecorder, true));
     } else {

@@ -173,6 +173,12 @@ enum Command {
         /// Run the window in this process and wait until it is closed.
         #[arg(long)]
         foreground: bool,
+        /// Open Settings without starting capture.
+        #[arg(long, conflicts_with = "at_ms")]
+        settings: bool,
+        /// Show recorded evidence at this absolute Unix millisecond.
+        #[arg(long, allow_negative_numbers = true)]
+        at_ms: Option<i64>,
         /// Light or dark; by default the window follows the system.
         #[arg(long, value_enum, default_value_t = Appearance::System)]
         appearance: Appearance,
@@ -323,7 +329,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Ui {
             foreground,
             appearance,
-        } => ui(&data, foreground, appearance),
+            settings,
+            at_ms,
+        } => ui(&data, foreground, appearance, settings, at_ms),
         Command::Tray {
             foreground,
             start_recorder,
@@ -1063,7 +1071,13 @@ fn launch(data: &DataDir) -> Result<ExitCode> {
         eprintln!("rsrewind: could not start the tray icon: {error:#}");
     }
     // The macOS app bundle's process is the window; elsewhere the window gets its own process.
-    ui(data, cfg!(target_os = "macos"), Appearance::System)
+    ui(
+        data,
+        cfg!(target_os = "macos"),
+        Appearance::System,
+        false,
+        None,
+    )
 }
 
 fn tray(
@@ -1288,15 +1302,23 @@ enum Appearance {
     Dark,
 }
 
-fn ui(data: &DataDir, foreground: bool, appearance: Appearance) -> Result<ExitCode> {
+fn ui(
+    data: &DataDir,
+    foreground: bool,
+    appearance: Appearance,
+    settings: bool,
+    at_ms: Option<i64>,
+) -> Result<ExitCode> {
+    if at_ms.is_some_and(|ms| !(0..=253_402_300_799_999).contains(&ms)) {
+        bail!("timestamp is outside the supported range");
+    }
     let appearance_arg = match appearance {
         Appearance::System => "system",
         Appearance::Light => "light",
         Appearance::Dark => "dark",
     };
     if foreground {
-        // Read the config without creating one: the viewer writes nothing to the data folder
-        // except its own log.
+        // Opening the viewer does not create or replace recorder settings.
         let config = Config::load_or_default(&data.config_file()).unwrap_or_default();
         let _guard = init_logging(data, &config, false, "rsrewind-ui")?;
         let appearance = match appearance {
@@ -1304,7 +1326,7 @@ fn ui(data: &DataDir, foreground: bool, appearance: Appearance) -> Result<ExitCo
             Appearance::Light => rsrewind_ui::Appearance::Light,
             Appearance::Dark => rsrewind_ui::Appearance::Dark,
         };
-        rsrewind_ui::run_with(data.clone(), appearance)?;
+        rsrewind_ui::navigate(data.clone(), appearance, settings, at_ms)?;
         return Ok(ExitCode::SUCCESS);
     }
     let exe = std::env::current_exe().context("find the rsrewind executable")?;
@@ -1316,6 +1338,12 @@ fn ui(data: &DataDir, foreground: bool, appearance: Appearance) -> Result<ExitCo
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    if settings {
+        command.arg("--settings");
+    }
+    if let Some(ms) = at_ms {
+        command.arg("--at-ms").arg(ms.to_string());
+    }
     detach(&mut command);
     let child = command.spawn().context("start the rsRewind window")?;
     println!("Opened the rsRewind window (process {}).", child.id());

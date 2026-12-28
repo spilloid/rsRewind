@@ -31,6 +31,8 @@ pub(super) struct ViewerState {
     /// Where this moment sits in the timeline order, for stepping.
     pub cursor: TimelineCursor,
     pub zoom: Zoom,
+    pub cropping: bool,
+    pub region: Option<rsrewind_query::PixelRegion>,
     pub full: Option<Arc<Bgra>>,
     /// Size of the previous picture, to keep the zoom when stepping between same-sized screens.
     pub previous_size: Option<(u32, u32)>,
@@ -70,6 +72,8 @@ impl App {
             at,
             cursor,
             zoom,
+            cropping: false,
+            region: None,
             full: None,
             previous_size,
             detail: self
@@ -231,6 +235,7 @@ impl App {
             return Task::none();
         };
         match event {
+            viewer::Event::Region(region) => v.region = region,
             viewer::Event::Zoom(zoom) => v.zoom = zoom,
             viewer::Event::Resized(w, h) => v.size = Some((w, h)),
             viewer::Event::Close => return self.close_viewer(),
@@ -294,6 +299,20 @@ impl App {
     pub(super) fn viewer_key(&mut self, key: keyboard::Key<&str>) -> Option<Task<Message>> {
         use keyboard::key::Named;
         let v = self.viewer.as_ref()?;
+        if v.cropping {
+            match key {
+                keyboard::Key::Named(Named::Enter) => {
+                    return Some(self.export_region(super::ExportKind::CopyImage));
+                }
+                keyboard::Key::Named(Named::Escape) => {
+                    return Some(self.update(Message::ToggleCrop));
+                }
+                keyboard::Key::Named(Named::ArrowLeft | Named::ArrowRight) => {
+                    return Some(Task::none());
+                }
+                _ => {}
+            }
+        }
         let size = v.size.unwrap_or((1280.0, 800.0));
         let area = viewer::image_area(size.0, size.1);
         let centre = (area.0 / 2.0, area.1 / 2.0);
@@ -372,6 +391,12 @@ impl App {
         let actual = self.actual_scale();
         let canvas = shader(Viewer {
             frame: v.frame,
+            crop_size: v
+                .detail
+                .as_ref()
+                .filter(|_| v.cropping)
+                .map(|d| (d.width, d.height)),
+            region: v.region,
             full: v.full.clone(),
             fallback: self.thumbs.peek(&v.frame).cloned(),
             zoom: v.zoom,
@@ -419,6 +444,29 @@ impl App {
             (Some(p), _) => format!("{p}%"),
             (None, _) => "…".into(),
         };
+        if v.cropping
+            && let Some(region) = v.region
+        {
+            right = right
+                .push(text(format!("{} × {}", region.width, region.height)).size(12))
+                .push(
+                    button(text("Copy region").size(13))
+                        .on_press(Message::ExportRegion(super::ExportKind::CopyImage)),
+                )
+                .push(
+                    button(text("Save PNG").size(13))
+                        .on_press(Message::ExportRegion(super::ExportKind::Png)),
+                );
+            if self.picks.len() > 1 {
+                right = right.push(button(text("Region GIF").size(13)).on_press(
+                    Message::ExportRegion(super::ExportKind::Clip(crate::export::ClipFormat::Gif)),
+                ));
+            }
+        }
+        right = right.push(
+            button(text(if v.cropping { "Cancel crop" } else { "Crop" }).size(13))
+                .on_press(Message::ToggleCrop),
+        );
         right = right
             .push(
                 container(text(zoom_label).size(12).font(MONO))
@@ -451,6 +499,10 @@ impl App {
 
         let status: String = if v.failed {
             "The full-resolution picture could not be read.".into()
+        } else if v.cropping {
+            self.export_note.clone().unwrap_or_else(|| {
+                "Drag inside the image · Enter copies the outlined pixels · Esc cancels".into()
+            })
         } else if let Some(notice) = v.notice {
             notice.into()
         } else if v.full.is_none() {

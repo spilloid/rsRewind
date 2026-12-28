@@ -32,6 +32,7 @@ pub const FOOTER: f32 = 36.0;
 pub enum Event {
     /// Show the picture this way from now on.
     Zoom(Zoom),
+    Region(Option<rsrewind_query::PixelRegion>),
     /// The viewer's drawing area (for keyboard zoom, which has no pointer to aim at).
     Resized(f32, f32),
     /// Close the viewer (click on the backdrop).
@@ -63,6 +64,8 @@ fn area_origin() -> (f32, f32) {
 /// One frame of the viewer.
 pub struct Viewer<F> {
     pub frame: FrameKey,
+    pub crop_size: Option<(u32, u32)>,
+    pub region: Option<rsrewind_query::PixelRegion>,
     /// The full-resolution picture, once decoded.
     pub full: Option<Arc<Bgra>>,
     /// The card thumbnail, shown (at fit) until the full picture arrives.
@@ -106,6 +109,7 @@ impl<F> Viewer<F> {
 #[derive(Debug, Default)]
 pub struct State {
     drag: Option<Drag>,
+    crop_start: Option<(FrameKey, Point, Placement)>,
     last_click: Option<(Instant, Point)>,
     size: Option<(f32, f32)>,
     modifiers: keyboard::Modifiers,
@@ -146,7 +150,44 @@ where
                 state.modifiers = *m;
                 None
             }
+            UiEvent::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if self.crop_size.is_some() =>
+            {
+                let at = cursor.position_in(bounds)?;
+                let (placement, true) = self.placement(bounds)? else {
+                    return None;
+                };
+                state.crop_start = placement
+                    .rect
+                    .contains(at.x, at.y)
+                    .then_some((self.frame, at, placement));
+                publish(Event::Region(None))
+            }
+            UiEvent::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if self.crop_size.is_some() =>
+            {
+                // The current cursor may already be outside the user's drag when a group
+                // of pointer events arrives together. Freeze the last in-drag rectangle.
+                state.crop_start = None;
+                Some(Action::capture())
+            }
+            UiEvent::Mouse(mouse::Event::CursorMoved { position }) if self.crop_size.is_some() => {
+                let (frame, start, placement) = state.crop_start?;
+                if frame != self.frame || self.placement(bounds) != Some((placement, true)) {
+                    return publish(Event::Region(None));
+                }
+                let at = *position - bounds.position();
+                let size = self.full_size()?;
+                publish(Event::Region(model::crop_rect(
+                    placement,
+                    (start.x, start.y),
+                    (at.x, at.y),
+                    size,
+                    self.crop_size?,
+                )))
+            }
             UiEvent::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                state.crop_start = None;
                 let at = cursor.position_in(bounds)?;
                 let image = self.full_size()?;
                 let at = (at.x - ox, at.y - oy);
@@ -246,7 +287,52 @@ where
             });
             pictures.push((key, picture.clone()));
             let (iw, ih) = (picture.width as f32, picture.height as f32);
-            for [x, y, w, h] in &self.outlines {
+            if let (Some((w, h)), Some(region)) = (self.crop_size, self.region) {
+                let sx = iw / w as f32;
+                let sy = ih / h as f32;
+                let r = placement.to_screen(
+                    region.x as f32 * sx,
+                    region.y as f32 * sy,
+                    region.width as f32 * sx,
+                    region.height as f32 * sy,
+                );
+                let image = placement.rect;
+                let bottom = r.y + r.h;
+                let right = r.x + r.w;
+                // Dim the excluded pixels. Keep the outline entirely outside the export.
+                for rect in [
+                    [image.x, image.y, image.w, r.y - image.y],
+                    [image.x, bottom, image.w, image.y + image.h - bottom],
+                    [image.x, r.y, r.x - image.x, r.h],
+                    [right, r.y, image.x + image.w - right, r.h],
+                ] {
+                    if rect[2] > 0.0 && rect[3] > 0.0 {
+                        quads.push(Quad {
+                            rect,
+                            image: None,
+                            fill: Color::BLACK,
+                            border: Color::TRANSPARENT,
+                            radius: 0.0,
+                            border_width: 0.0,
+                            opacity: 0.64,
+                            glow: 0.0,
+                            texture: None,
+                        });
+                    }
+                }
+                quads.push(Quad {
+                    rect: [r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0],
+                    image: None,
+                    fill: Color::TRANSPARENT,
+                    border: t.mint,
+                    radius: 0.0,
+                    border_width: 2.0,
+                    opacity: 1.0,
+                    glow: 0.0,
+                    texture: None,
+                });
+            }
+            for [x, y, w, h] in self.outlines.iter().filter(|_| self.crop_size.is_none()) {
                 let o = placement.to_screen(x * iw, y * ih, w * iw, h * ih);
                 // A little padding so the outline sits around the word, not on it.
                 let pad = 3.0;

@@ -8,16 +8,22 @@
 //! (CLAUDE.md, enforced by `rsrewind-query/tests/ui_boundary.rs`).
 
 mod app;
+mod conversation;
+mod diagnostics;
 mod export;
 mod gaps;
 #[cfg(target_os = "macos")]
 mod gif_pasteboard;
+#[cfg(target_os = "macos")]
+mod macos_menu;
 mod nav;
 mod pick;
 mod recorder;
+mod settings;
 mod style;
 mod thumb;
 mod timeline;
+mod updates;
 mod viewer;
 mod worker;
 
@@ -41,7 +47,22 @@ pub fn run(data: DataDir) -> anyhow::Result<()> {
 
 /// [`run`] with the appearance chosen.
 pub fn run_with(data: DataDir, appearance: Appearance) -> anyhow::Result<()> {
+    navigate(data, appearance, false, None)
+}
+
+/// Navigate in the window that owns this data directory, without starting the daemon.
+pub fn navigate(
+    data: DataDir,
+    appearance: Appearance,
+    settings: bool,
+    at_ms: Option<i64>,
+) -> anyhow::Result<()> {
+    let Some(_owner) = navigation::route(data.root(), settings, at_ms)? else {
+        return Ok(());
+    };
     tracing::info!(?appearance, "opening the rsRewind window");
     app::run(data, appearance)
         .map_err(|error| anyhow::anyhow!("the rsRewind window failed: {error}"))
 }
+
+mod navigation;

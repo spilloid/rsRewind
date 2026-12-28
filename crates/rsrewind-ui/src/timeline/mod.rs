@@ -68,6 +68,7 @@ impl Moment {
 /// What the viewport asks the application to do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
+    Context(usize),
     /// Move the cursor to this moment (Unix ms).
     Scrub(f64),
     /// Select moments starting between the two endpoints of a Shift-drag on the strip.
@@ -177,6 +178,18 @@ where
             return None;
         };
         match event {
+            mouse::Event::ButtonPressed(mouse::Button::Right) => {
+                let at = cursor.position_in(bounds)?;
+                let placed = place(
+                    self.moments,
+                    self.lanes,
+                    &self.camera,
+                    bounds.width,
+                    bounds.height,
+                );
+                let hit = model::hit_test(&placed, at.x, at.y)?;
+                Some(Action::publish((self.on_event)(Event::Context(hit.index))).and_capture())
+            }
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
                 let at = cursor.position_in(bounds)?;
                 state.drag = Some(Drag {

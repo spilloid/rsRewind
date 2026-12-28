@@ -5,7 +5,13 @@
 //! Every query runs on the history worker; the update loop only sends questions and applies
 //! answers, so the window stays responsive whatever SQLite is doing.
 
+mod controls;
+mod crop;
+mod live;
+use crate::{conversation, navigation, settings};
 mod viewer;
+
+use live::Position;
 
 use crate::export::{self, ClipFormat, Progress};
 use crate::gaps;
@@ -81,7 +87,22 @@ pub fn run(data: DataDir, appearance: crate::Appearance) -> iced::Result {
 #[derive(Debug, Clone)]
 pub enum Message {
     Appearance(theme::Mode),
+    Preferences(bool),
+    Setting(settings::Message),
+    Conversation(conversation::Message),
+    Actions,
+    Control(&'static str),
+    Controlled(&'static str, Result<(), String>),
+    ShowContext,
+    ExportStage(ExportKind),
+    BeginCrop,
+    ToggleCrop,
+    ExportRegion(ExportKind),
+    Note,
+    CopyNote(String),
+    CancelNote,
     Sources(Answer),
+    Refreshed(u64, Answer),
     Query(String),
     Searched(u64, Answer),
     Filter(SourceFilter),
@@ -234,6 +255,22 @@ pub struct App {
     frames: Option<FramePool>,
     fatal: Option<String>,
 
+    preferences: Result<settings::Settings, String>,
+    settings_open: bool,
+    conversation: conversation::State,
+    pending_navigation: Option<i64>,
+    gaps_checked: Instant,
+    evidence_at: Option<Timestamp>,
+    actions_open: bool,
+    context_open: bool,
+    confirm_forget: Option<(&'static str, Instant)>,
+    note_preview: Option<String>,
+    position: Position,
+    poll_seq: u64,
+    refresh_pending: bool,
+    refresh_error: bool,
+    layout: Vec<(Option<SourceId>, String)>,
+    preferred_lane: Option<(Option<SourceId>, Option<String>)>,
     sources: Vec<SourceInfo>,
     problems: Vec<SourceProblem>,
     sources_loaded: bool,
@@ -333,6 +370,7 @@ pub struct App {
 
 impl App {
     fn boot(data: DataDir, appearance: crate::Appearance) -> (Self, Task<Message>) {
+        let preferences = settings::Settings::load(data.config_file());
         let control = Control::new(data.root().to_path_buf());
         let data_root = data.root().to_path_buf();
         // What an export that died with a previous window left (scratch frames, part files).
@@ -356,6 +394,25 @@ impl App {
             worker,
             frames,
             fatal,
+            preferences,
+            settings_open: false,
+            conversation: conversation::State::new(data_root.join(".synthetic-demo").is_file()),
+            pending_navigation: None,
+            gaps_checked: Instant::now(),
+            evidence_at: None,
+            actions_open: false,
+            context_open: false,
+            confirm_forget: None,
+            note_preview: None,
+            position: Position::Live,
+            poll_seq: 0,
+            refresh_pending: false,
+            refresh_error: false,
+            layout: Vec::new(),
+            preferred_lane: data_root
+                .join(".synthetic-demo")
+                .is_file()
+                .then(|| (None, Some("BB-right-full-device-id".into()))),
             sources: Vec::new(),
             problems: Vec::new(),
             sources_loaded: false,
@@ -438,11 +495,24 @@ impl App {
         } else {
             Task::none()
         };
+        #[cfg(target_os = "macos")]
+        let sources = Task::batch([
+            sources,
+            crate::macos_menu::install().map_or_else(Task::none, |rx| {
+                Task::run(rx, |()| Message::Preferences(true))
+            }),
+        ]);
         (app, Task::batch([sources, theme]))
     }
 
     fn title(&self) -> String {
-        "rsRewind".into()
+        if self.conversation.is_synthetic() {
+            "rsRewind — Synthetic demo".into()
+        } else if self.conversation.protect_window() {
+            "rsRewind — Private conversation".into()
+        } else {
+            "rsRewind".into()
+        }
     }
 
     fn theme(&self) -> iced::Theme {
@@ -469,7 +539,75 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        if matches!(
+            message,
+            Message::RunExport(_) | Message::MarkNow | Message::TogglePanel
+        ) {
+            self.context_open = false;
+        }
+        self.hold_for_input(&message);
         match message {
+            Message::Preferences(open) => self.preferences(open),
+            Message::Setting(message) => self.setting(message),
+            Message::Conversation(message) => self.conversation_message(message),
+            Message::Actions => {
+                self.confirm_forget = None;
+                self.actions_open = !self.actions_open;
+                self.context_open = false;
+                Task::none()
+            }
+            Message::Control(action) => self.recorder_action(action),
+            Message::Controlled(action, result) => self.controlled(action, result),
+            Message::ToggleCrop => {
+                if let Some(v) = self.viewer.as_mut() {
+                    v.cropping = !v.cropping;
+                    v.region = None;
+                }
+                Task::none()
+            }
+            Message::BeginCrop => {
+                self.context_open = false;
+                self.hold();
+                let open = self.open_selected();
+                if let Some(viewer) = self.viewer.as_mut() {
+                    viewer.cropping = true;
+                }
+                open
+            }
+            Message::ExportRegion(kind) => self.export_region(kind),
+            Message::ExportStage(kind) => {
+                self.context_open = false;
+                self.export_scoped(
+                    kind,
+                    (kind == ExportKind::CopyImage).then(ClipboardCopy::begin),
+                    None,
+                    true,
+                )
+            }
+            Message::ShowContext => {
+                self.hold();
+                self.context_open = !self.context_open;
+                self.actions_open = false;
+                Task::none()
+            }
+            Message::Note => {
+                self.note_preview = Some(self.note_context());
+                self.context_open = false;
+                Task::none()
+            }
+            Message::CancelNote => {
+                self.note_preview = None;
+                Task::none()
+            }
+            Message::CopyNote(note) => {
+                let current = self.note_preview.take();
+                if current.as_ref() == Some(&note) && self.note_context() == note {
+                    iced::clipboard::write(note)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::Refreshed(seq, answer) => self.apply_refresh(seq, answer),
             Message::Appearance(mode) => {
                 if self.appearance == crate::Appearance::System {
                     self.tokens = Tokens::for_mode(mode);
@@ -481,19 +619,15 @@ impl App {
                 problems,
                 own_schema,
             }) => {
-                self.store_behind = own_schema.is_some_and(|v| v < rsrewind_core::SCHEMA_VERSION);
-                self.sources = sources;
-                self.problems = problems;
-                self.sources_loaded = true;
-                self.accents = self
-                    .sources
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| (s.source, i))
-                    .collect();
-                self.fit_bounds();
+                self.replace_sources(sources, problems, own_schema);
                 self.camera.cursor = self.last;
-                Task::batch([self.refresh_window(true), self.load_gaps()])
+                let navigation = self.navigation();
+                let refresh = if self.evidence_at.is_some() {
+                    Task::none()
+                } else {
+                    self.poll_history(true)
+                };
+                Task::batch([refresh, self.load_gaps(), navigation])
             }
             Message::Sources(Answer::Failed(error)) => {
                 self.fatal = Some(error);
@@ -502,7 +636,12 @@ impl App {
             Message::Sources(_) => Task::none(),
             Message::Query(query) => {
                 self.query = query;
-                self.search()
+                Task::batch([
+                    self.search(),
+                    self.conversation
+                        .search(&self.query)
+                        .map(Message::Conversation),
+                ])
             }
             Message::Searched(seq, answer) => {
                 if seq != self.search_seq {
@@ -511,9 +650,17 @@ impl App {
                 match answer {
                     Answer::Search(hits) => {
                         self.matched = hits.iter().map(|h| (h.source, h.visual_state_id)).collect();
+                        self.selected_hit = self
+                            .selected_hit
+                            .and_then(|idx| self.hits.get(idx))
+                            .and_then(|old| {
+                                hits.iter().position(|h| {
+                                    (h.source, h.visual_state_id)
+                                        == (old.source, old.visual_state_id)
+                                })
+                            });
                         self.hits = hits;
                         self.search_error = None;
-                        self.selected_hit = None;
                     }
                     Answer::Failed(error) => self.search_error = Some(error),
                     _ => {}
@@ -527,7 +674,10 @@ impl App {
                     self.lanes.clear();
                     self.hovered = None;
                 }
+                self.poll_seq += 1;
+                self.window_seq += 1;
                 self.filter = filter;
+                self.preferred_lane = None;
                 self.fit_bounds();
                 self.camera.cursor = self.camera.cursor.clamp(self.first, self.last);
                 if self
@@ -539,7 +689,7 @@ impl App {
                     self.detail = None;
                     self.detail_picture = None;
                 }
-                Task::batch([self.refresh_window(true), self.search(), self.load_gaps()])
+                Task::batch([self.poll_history(true), self.search(), self.load_gaps()])
             }
             Message::Window(seq, answer) => {
                 if seq != self.window_seq {
@@ -551,7 +701,9 @@ impl App {
                     keyframes = self.load_keyframes();
                 }
                 // The first load (or a new filter) puts the moment at the cursor on the stage.
-                let follow = if self.selection.is_none() {
+                let follow = if self.evidence_at.is_some() {
+                    self.show_evidence()
+                } else if self.selection.is_none() {
                     self.follow_cursor()
                 } else {
                     Task::none()
@@ -567,7 +719,7 @@ impl App {
                 Task::none()
             }
             Message::Recorder(state) => {
-                let was = self.recorder;
+                let state_changed = self.recorder != state;
                 self.recorder = state;
                 // Marks may change from elsewhere (the command line, another window): re-read them
                 // as often as the recorder's state.
@@ -578,7 +730,10 @@ impl App {
                 // A recorder that is running without its tray icon (started from the command line, or
                 // at login before the icon was part of that) gets one when the window opens. `rsrewind
                 // tray` exits at once if an icon is already up, so this is safe to ask once.
-                if !self.tray_ensured && (state.is_recording() || state == Recorder::Paused) {
+                if !self.conversation.is_synthetic()
+                    && !self.tray_ensured
+                    && (state.is_recording() || state == Recorder::Paused)
+                {
                     self.tray_ensured = true;
                     next = Task::batch([
                         next,
@@ -587,15 +742,23 @@ impl App {
                         }),
                     ]);
                 }
-                // Waiting for the first moments: look for history again, so it appears on its own.
-                if self.sources.is_empty() && state.is_recording()
-                    || (was != state && self.sources.is_empty())
-                {
-                    return Task::batch([next, self.ask(Ask::Sources, Message::Sources)]);
+                if self.sources_loaded {
+                    if state_changed || self.gaps_checked.elapsed().as_secs() >= 300 {
+                        next = Task::batch([next, self.load_gaps()]);
+                    }
+                    next = Task::batch([
+                        next,
+                        self.poll_history(false),
+                        self.navigation(),
+                        self.poll_conversation(),
+                    ]);
                 }
                 next
             }
             Message::StartRecording => {
+                if self.conversation.is_synthetic() {
+                    return Task::none();
+                }
                 if self.starting {
                     return Task::none();
                 }
@@ -606,6 +769,13 @@ impl App {
                 })
             }
             Message::StartAtLogin => {
+                if !self
+                    .preferences
+                    .as_ref()
+                    .is_ok_and(settings::Settings::allows_login_change)
+                {
+                    return Task::none();
+                }
                 self.front_note = None;
                 Task::perform(self.control.run(&["tray", "--autostart", "on"]), |r| {
                     Message::FrontDoor("login", r)
@@ -670,10 +840,21 @@ impl App {
                 }
                 Task::none()
             }
+            Message::Timeline(timeline::Event::Context(index)) => {
+                let select = self.update(Message::Timeline(timeline::Event::Select {
+                    index,
+                    extend: false,
+                    toggle: false,
+                }));
+                self.context_open = true;
+                select
+            }
             Message::Timeline(timeline::Event::Scrub(cursor)) => {
                 self.cue = None;
+                self.evidence_at = None;
                 self.camera.cursor = cursor;
                 Task::batch([
+                    self.poll_conversation(),
                     self.refresh_window(false),
                     self.load_thumbs(),
                     self.follow_cursor(),
@@ -710,6 +891,7 @@ impl App {
                     return Task::none();
                 };
                 let entry = moment.entry.clone();
+                self.preferred_lane = Some((entry.source, entry.monitor.clone()));
                 // Shift with nothing to extend from (no anchor, nothing on stage) is a plain click.
                 if extend && !toggle && (self.picks.has_anchor() || self.selection.is_some()) {
                     return self.extend_to(entry.started_at);
@@ -720,6 +902,20 @@ impl App {
                     self.picked = self.picks.frames();
                     return Task::none();
                 }
+                if let Some(at) = self.evidence_at
+                    && entry.started_at <= at
+                    && entry.ended_at >= at
+                {
+                    let frame = (entry.source, entry.visual_state_id);
+                    self.selection = Some(Selection {
+                        frame,
+                        at: entry.started_at,
+                    });
+                    self.picks.single(&entry);
+                    self.picked = self.picks.frames();
+                    return self.open_detail(frame, entry.media_path);
+                }
+                self.evidence_at = None;
                 self.picks.single(&entry);
                 self.picked = self.picks.frames();
                 self.selected_hit = None;
@@ -730,6 +926,7 @@ impl App {
                     return Task::none();
                 };
                 self.selected_hit = Some(index);
+                self.preferred_lane = Some((hit.source, hit.monitor.clone()));
                 // Cue to the moment the text was on screen (the earliest matching observation),
                 // not to when the picture was first captured.
                 let frame = (hit.source, hit.visual_state_id);
@@ -1083,8 +1280,10 @@ impl App {
                 Task::none()
             }
             Message::Latest => {
-                self.cue_to(self.last);
-                self.refresh_window(true)
+                self.evidence_at = None;
+                self.position = Position::Live;
+                self.cue = None;
+                self.poll_history(true)
             }
             Message::Zoom(factor) => {
                 self.camera = self.camera.zoomed(factor);
@@ -1101,8 +1300,34 @@ impl App {
                 }
                 Task::none()
             }
+            Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. })
+                if modifiers.command() && key.as_ref() == keyboard::Key::Character(",") =>
+            {
+                self.preferences(true)
+            }
+            Message::Key(keyboard::Event::KeyPressed { key, .. }) if self.settings_open => {
+                if key.as_ref() == keyboard::Key::Named(keyboard::key::Named::Escape) {
+                    return self.preferences(false);
+                }
+                Task::none()
+            }
             Message::Key(keyboard::Event::KeyPressed { key, .. }) if self.viewer.is_some() => {
                 self.viewer_key(key.as_ref()).unwrap_or_else(Task::none)
+            }
+            Message::Key(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(key),
+                modifiers,
+                ..
+            }) if modifiers.alt()
+                && self.conversation.visible()
+                && matches!(
+                    key,
+                    keyboard::key::Named::ArrowDown | keyboard::key::Named::ArrowUp
+                ) =>
+            {
+                self.conversation_message(conversation::Message::Step(
+                    key == keyboard::key::Named::ArrowDown,
+                ))
             }
             // Ctrl+F or `/` jumps to the search box (a `/` typed into the box is the box's own).
             Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. })
@@ -1141,6 +1366,7 @@ impl App {
         if !self.sources_loaded {
             return Task::none();
         }
+        self.gaps_checked = Instant::now();
         self.gaps_seq += 1;
         let seq = self.gaps_seq;
         let to = Timestamp::now();
@@ -1191,6 +1417,7 @@ impl App {
     /// room's depth, otherwise a cue that starts a little after the moment and settles onto it,
     /// instead of flying through everything in between (`nav::Motion::plan`).
     fn cue_to(&mut self, target: f64) {
+        self.evidence_at = None;
         let target = target.clamp(self.first, self.last);
         let motion = Motion::plan(
             self.camera.cursor,
@@ -1212,6 +1439,7 @@ impl App {
 
     /// One moment back or forward; `extend` grows the selection to it.
     fn step(&mut self, forward: bool, extend: bool) -> Task<Message> {
+        self.hold();
         let starts: Vec<i64> = self.moments.iter().map(|m| m.entry.started_at.0).collect();
         let Some(target) = model::step(&starts, self.target_cursor(), forward) else {
             return Task::none();
@@ -1241,6 +1469,7 @@ impl App {
 
     /// Goes to a time (a mark, a keyframe, "Go to"); `extend` grows the selection to it.
     fn jump(&mut self, target: f64, extend: bool) -> Task<Message> {
+        self.hold();
         self.skipped = None;
         self.cue_to(target);
         let moved = self.refresh_window(false);
@@ -1301,14 +1530,17 @@ impl App {
 
     /// The loaded moment the stage shows, if it is loaded.
     fn stage_entry(&self) -> Option<TimelineEntry> {
-        let frame = self.selection.as_ref()?.frame;
+        let selection = self.selection.as_ref()?;
         self.moments
             .iter()
-            .find(|m| m.frame() == frame)
+            .find(|m| m.frame() == selection.frame && m.entry.started_at == selection.at)
             .map(|m| m.entry.clone())
     }
 
     fn shortcut(&mut self, shortcut: Shortcut) -> Task<Message> {
+        if !matches!(shortcut, Shortcut::Latest | Shortcut::Escape) {
+            self.hold();
+        }
         match shortcut {
             Shortcut::Moment { forward, extend } => self.step(forward, extend),
             Shortcut::Keyframe { forward, extend } => {
@@ -1330,7 +1562,12 @@ impl App {
                 iced::widget::operation::focus(GOTO_ID)
             }
             Shortcut::Escape => {
-                if self.panel_open {
+                if self.actions_open || self.context_open || self.note_preview.is_some() {
+                    self.actions_open = false;
+                    self.context_open = false;
+                    self.note_preview = None;
+                    self.confirm_forget = None;
+                } else if self.panel_open {
                     self.panel_open = false;
                     self.confirm_export = None;
                 } else {
@@ -1379,8 +1616,9 @@ impl App {
     }
 
     /// The one picture single-frame actions use: the only picked moment, else the one on stage.
-    fn single_frame(&self) -> Option<export::Frame> {
-        if self.picks.len() == 1
+    fn single_frame(&self, stage_only: bool) -> Option<export::Frame> {
+        if !stage_only
+            && self.picks.len() == 1
             && let Some(entry) = self.picks.entries().next()
         {
             return Some(export::Frame {
@@ -1410,6 +1648,16 @@ impl App {
 
     /// Starts an export on its own thread (never the UI thread; the recorder is another process).
     fn run_export(&mut self, kind: ExportKind, copy: Option<ClipboardCopy>) -> Task<Message> {
+        self.export_scoped(kind, copy, None, false)
+    }
+
+    fn export_scoped(
+        &mut self,
+        kind: ExportKind,
+        copy: Option<ClipboardCopy>,
+        crop: Option<crop::Scope>,
+        stage_only: bool,
+    ) -> Task<Message> {
         self.confirm_export = None;
         if self.range_ask.is_some() {
             return Task::none();
@@ -1426,12 +1674,20 @@ impl App {
             self.export_note = Some("History is not open yet.".into());
             return Task::none();
         };
+        let single = crop
+            .as_ref()
+            .map(|scope| scope.frame.clone())
+            .or_else(|| self.single_frame(stage_only));
+        let media = crop::ScopedPictures {
+            media,
+            crop: crop.clone(),
+        };
         let dir = export::exports_dir(&self.data_root);
         let progress = Arc::new(Progress::default());
         let job_progress = progress.clone();
         let work: Box<dyn FnOnce() -> Result<Exported, String> + Send> = match kind {
             ExportKind::CopyImage | ExportKind::Png => {
-                let Some(frame) = self.single_frame() else {
+                let Some(frame) = single else {
                     self.export_note = Some("Put a moment on stage or pick one first.".into());
                     return Task::none();
                 };
@@ -1445,6 +1701,16 @@ impl App {
                 }
             }
             ExportKind::CopyGif | ExportKind::Clip(_) => {
+                if let Some(scope) = &crop
+                    && self
+                        .picks
+                        .entries()
+                        .any(|e| !scope.admits(e.source, e.monitor.as_deref()))
+                {
+                    self.export_note =
+                        Some("Region clips require one display. Adjust the selection.".into());
+                    return Task::none();
+                }
                 let frames: Vec<export::Frame> = self
                     .picks
                     .entries()
@@ -1605,7 +1871,7 @@ impl App {
     fn search(&mut self) -> Task<Message> {
         self.search_seq += 1;
         let seq = self.search_seq;
-        if self.query.trim().is_empty() {
+        if self.query.trim().is_empty() || !self.conversation.wants_screen() {
             self.hits.clear();
             self.matched.clear();
             self.search_error = None;
@@ -1637,6 +1903,7 @@ impl App {
         if near && !force {
             return Task::none();
         }
+        self.poll_seq += 1;
         self.window_center = Some(target);
         self.window_seq += 1;
         let seq = self.window_seq;
@@ -1663,6 +1930,7 @@ impl App {
             .collect();
         self.lanes.sort();
         self.lanes.dedup();
+        self.order_displays();
         self.moments = entries
             .into_iter()
             .filter_map(|entry| {
@@ -1822,18 +2090,26 @@ impl App {
     fn display_label(&self, source: Option<SourceId>, monitor: Option<&str>) -> String {
         let name = self.source_label(source);
         let Some(device) = monitor else { return name };
+        let label = self
+            .display_override(source, device)
+            .and_then(|d| d.label.as_deref())
+            .unwrap_or(&name);
         let device = device.strip_prefix(r"\\.\").unwrap_or(device);
         let id = device
             .strip_prefix("macos-")
             .and_then(|uuid| uuid.get(..8))
             .unwrap_or(device);
-        format!("{name} · {id}")
+        let id: String = id.chars().take(12).collect();
+        format!("{label} · {id}")
     }
 
     // ----- view -------------------------------------------------------------------------------
 
     pub fn view(&self) -> Element<'_, Message> {
         let t = self.tokens;
+        if self.settings_open {
+            return self.settings_panel();
+        }
         // The viewer takes the whole window: nothing behind it is laid out, drawn, or focused.
         if let Some(v) = &self.viewer {
             return container(self.viewer_view(v))
@@ -1856,8 +2132,8 @@ impl App {
                     self.transport()
                 ]
                 .spacing(8)
-                .width(FillPortion(5)),
-                column![self.results(), self.detail_pane()]
+                .width(FillPortion(7)),
+                self.inspector()
                     .spacing(10)
                     .width(FillPortion(3))
                     .max_width(460),
@@ -1879,6 +2155,7 @@ impl App {
         } else {
             body
         };
+        let body = self.overlay_controls(body);
         container(column![self.top_bar(), body].spacing(10).padding([10, 0]))
             .style(move |_| t.bar())
             .width(Fill)
@@ -1899,36 +2176,34 @@ impl App {
             .size(15)
             .style(move |_, status| t.search(status))
             .width(Fill);
-        let status = self.navigator();
-        let recording = self.recorder;
-        let chip_color = match recording {
-            Recorder::Recording => t.rose,
-            Recorder::NotSaving(why) if why.is_fault() => t.gold,
-            Recorder::NotSaving(_) => t.rose,
-            Recorder::Error => t.gold,
-            _ => t.text_3,
-        };
-        let chip_text = text(if recording.can_start() {
-            format!("{} · Start", recording.label())
-        } else {
-            recording.label().to_string()
-        })
-        .size(12)
-        .font(MONO);
-        let chip: Element<'_, Message> = if recording.can_start() && !self.starting {
-            button(chip_text)
-                .padding([4, 10])
+        let chip = button(text(self.recorder.label()).size(12).color(
+            if self.recorder == Recorder::Recording {
+                t.rose
+            } else {
+                t.text_2
+            },
+        ))
+        .on_press(Message::Actions)
+        .style(move |_, status| t.transport(status));
+        let mut bar = row![
+            mark,
+            search,
+            chip,
+            button(text("Settings…").size(13))
+                .on_press(Message::Preferences(true))
+                .style(move |_, status| t.transport(status)),
+            button(text("Marks & export").size(13))
+                .on_press(Message::TogglePanel)
                 .style(move |_, status| t.transport(status))
-                .on_press(Message::StartRecording)
-                .into()
-        } else {
-            container(chip_text)
-                .padding([4, 10])
-                .style(move |_| t.pill(chip_color))
-                .into()
-        };
-        row![mark, search, chip, status]
-            .spacing(16)
+        ];
+        if !self.picks.is_empty() {
+            bar = bar.push(
+                button(text(format!("{} picked ×", self.picks.len())).size(12))
+                    .on_press(Message::ClearPicks)
+                    .style(move |_, status| t.transport(status)),
+            );
+        }
+        bar.spacing(10)
             .padding([0, 18])
             .align_y(Alignment::Center)
             .into()
@@ -2052,6 +2327,8 @@ impl App {
                 small("Close", Message::TogglePanel),
             ]
             .align_y(Alignment::Center),
+            self.navigator(),
+            small("Copy note context…", Message::Note),
             heading(t, "Go to"),
             row![
                 text_input(
@@ -2186,7 +2463,7 @@ Shift+any of these extends the selection · G go to · Esc close",
                 _ => b,
             }
         };
-        let single = self.single_frame().is_some();
+        let single = self.single_frame(false).is_some();
         let clip = self.picks.len() >= 2;
         let title = match self.picks.span() {
             Some((from, to)) if self.picks.len() > 1 => format!(
@@ -2348,7 +2625,7 @@ Shift+any of these extends the selection · G go to · Esc close",
         ]
         .spacing(10)
         .align_x(Alignment::Center);
-        if self.recorder.can_start() {
+        if !self.conversation.is_synthetic() && self.recorder.can_start() {
             let start = button(
                 text(if self.starting {
                     "Starting…"
@@ -2368,7 +2645,14 @@ Shift+any of these extends the selection · G go to · Esc close",
                 .padding([6, 14])
                 .style(move |_, status| t.transport(status))
                 .on_press(Message::StartAtLogin);
-            col = col.push(space().height(6)).push(start).push(login);
+            col = col.push(space().height(6)).push(start);
+            if self
+                .preferences
+                .as_ref()
+                .is_ok_and(settings::Settings::allows_login_change)
+            {
+                col = col.push(login);
+            }
         }
         if let Some(note) = &self.front_note {
             col = col.push(text(note.clone()).size(13).color(t.text_3));
@@ -2378,7 +2662,12 @@ Shift+any of these extends the selection · G go to · Esc close",
 
     fn sidebar(&self) -> Element<'_, Message> {
         let t = self.tokens;
-        let mut list = column![heading(t, "Sources")].spacing(4);
+        let mut list = column![
+            self.observation_status(),
+            space::vertical().height(8),
+            heading(t, "Sources")
+        ]
+        .spacing(4);
         let chip = |label: String, filter: SourceFilter, accent: Color, detail: String| {
             let selected = self.filter == filter;
             button(
@@ -2476,10 +2765,15 @@ Shift+any of these extends the selection · G go to · Esc close",
 
             let mut layers = stack![viewport].width(Fill).height(Fill);
             // Lane names under the front row.
-            let label_y = camera.floor_y(lanes, size.width, size.height, 0.0) + 8.0;
+            let label_y =
+                (camera.floor_y(lanes, size.width, size.height, 0.0) + 5.0).min(size.height - 18.0);
             for (lane, (source, monitor)) in self.lanes.iter().enumerate() {
                 let x = camera.lane_x(lane, lanes, size.width, size.height);
-                let name = self.display_label(*source, monitor.as_deref());
+                let name = monitor
+                    .as_deref()
+                    .and_then(|device| self.display_override(*source, device))
+                    .and_then(|d| d.label.clone())
+                    .unwrap_or_else(|| self.display_label(*source, monitor.as_deref()));
                 // As wide as the gap to the next lane, so neighbouring names never overlap.
                 let pitch = if lanes > 1 {
                     camera.lane_x(1, lanes, size.width, size.height)
@@ -2713,7 +3007,14 @@ Shift+any of these extends the selection · G go to · Esc close",
             // Plain arrows: Windows' font fallback draws the triangles as emoji tiles.
             control("←  Earlier", Message::Step(false)),
             control("Later  →", Message::Step(true)),
-            control("Latest", Message::Latest),
+            control(
+                if self.position == Position::Live {
+                    "Latest"
+                } else {
+                    "Back to live"
+                },
+                Message::Latest
+            ),
             space::horizontal(),
             text(format!("depth {}", age_label(self.camera.depth_ms)))
                 .wrapping(text::Wrapping::None)
@@ -2807,6 +3108,7 @@ Shift+any of these extends the selection · G go to · Esc close",
                     .width(Fill)
                     .height(Fill),
             )
+            .on_right_press(Message::ShowContext)
             .on_double_click(Message::OpenSelected)
             .interaction(iced::mouse::Interaction::ZoomIn)
             .into(),
@@ -2814,9 +3116,13 @@ Shift+any of these extends the selection · G go to · Esc close",
                 .center(Fill)
                 .into(),
             (None, _) => container(
-                text("Scrub the strip or step with ← → to put a moment here.")
-                    .size(13)
-                    .color(t.text_3),
+                text(if self.evidence_at.is_some() {
+                    "No recorded display covers this time."
+                } else {
+                    "Scrub the strip or step with ← → to put a moment here."
+                })
+                .size(13)
+                .color(t.text_3),
             )
             .center(Fill)
             .into(),

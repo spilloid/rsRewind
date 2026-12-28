@@ -51,6 +51,61 @@ impl Placement {
     }
 }
 
+/// Round inward. The selected pixels must all be inside the drag, even on Retina
+/// or when the viewer had to reduce a very large image to fit its texture budget.
+pub fn crop_rect(
+    placement: Placement,
+    start: (f32, f32),
+    end: (f32, f32),
+    shown: (f32, f32),
+    original: (u32, u32),
+) -> Option<rsrewind_query::PixelRegion> {
+    if !valid(shown) || !placement.rect.contains(start.0, start.1) {
+        return None;
+    }
+    let axis = |a: f32, b: f32, scale: f32, limit: u32| {
+        let lower = (a.min(b) * scale).ceil().clamp(0.0, limit as f32) as u32;
+        let upper = (a.max(b) * scale).floor().clamp(0.0, limit as f32) as u32;
+        (lower, upper.saturating_sub(lower))
+    };
+    let (x0, y0) = placement.to_image(start.0, start.1);
+    let (x1, y1) = placement.to_image(end.0, end.1);
+    let (x, width) = axis(x0, x1, original.0 as f32 / shown.0, original.0);
+    let (y, height) = axis(y0, y1, original.1 as f32 / shown.1, original.1);
+    let region = rsrewind_query::PixelRegion {
+        x,
+        y,
+        width,
+        height,
+    };
+    region.fits(original.0, original.1).then_some(region)
+}
+
+#[test]
+fn crop_uses_original_pixels_and_rejects_letterbox() {
+    let p = Placement {
+        rect: Rect {
+            x: -20.0,
+            y: 40.0,
+            w: 100.0,
+            h: 50.0,
+        },
+        scale: 0.5,
+    };
+    let region = |a, b| crop_rect(p, a, b, (200.0, 100.0), (400, 200));
+    assert_eq!(
+        region((40.0, 80.0), (0.0, 50.0)),
+        Some(rsrewind_query::PixelRegion {
+            x: 80,
+            y: 40,
+            width: 160,
+            height: 120
+        })
+    );
+    assert_eq!(region((10.0, 30.0), (40.0, 80.0)), None);
+    assert_eq!(region((10.0, 60.0), (10.0, 80.0)), None);
+}
+
 fn valid(size: (f32, f32)) -> bool {
     size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0
 }

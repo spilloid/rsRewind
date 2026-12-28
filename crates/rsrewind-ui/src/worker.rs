@@ -18,12 +18,13 @@ use rsrewind_core::{
     VisualDetail, VisualStateId,
 };
 use rsrewind_query::{
-    History, Keyframe, Mark, MediaReader, SourceFilter, SourceInfo, SourceProblem,
+    History, Keyframe, Mark, MediaReader, SourceFilter, SourceInfo, SourceProblem, SourceRefresh,
 };
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Most moments one selection (a range between two moments) may hold.
 pub const MAX_RANGE: usize = 2_000;
@@ -36,6 +37,15 @@ const DECODERS: usize = 2;
 #[derive(Debug, Clone)]
 pub enum Ask {
     Sources,
+    /// Poll for changed observations and OCR. None follows the current end of the filter.
+    Refresh {
+        filter: SourceFilter,
+        at: Option<Timestamp>,
+        limit: u32,
+        detail: Option<(Option<SourceId>, VisualStateId)>,
+        force: bool,
+        allow_unchanged: bool,
+    },
     /// A page around the camera, including long spans on quiet displays.
     Window {
         filter: SourceFilter,
@@ -91,6 +101,7 @@ impl Ask {
     fn kind(&self) -> u8 {
         match self {
             Self::Sources => 0,
+            Self::Refresh { .. } => 10,
             Self::Window { .. } => 1,
             Self::Search { .. } => 2,
             Self::Detail { .. } => 3,
@@ -112,6 +123,15 @@ pub enum Answer {
         /// Schema version of the folder's own store (see `History::own_schema`).
         own_schema: Option<u32>,
     },
+    Refresh {
+        sources: Vec<SourceInfo>,
+        problems: Vec<SourceProblem>,
+        own_schema: Option<u32>,
+        layout: Vec<(Option<SourceId>, String)>,
+        window: Vec<TimelineEntry>,
+        detail: Option<VisualDetail>,
+    },
+    Unchanged,
     Window(Vec<TimelineEntry>),
     Search(Vec<SearchHit>),
     Detail(Option<VisualDetail>),
@@ -159,14 +179,15 @@ impl HistoryWorker {
         std::thread::Builder::new()
             .name("rsrewind-ui-history".into())
             .spawn(move || {
-                let started = std::time::Instant::now();
+                let started = Instant::now();
                 let history = History::open(&data);
                 tracing::debug!(
                     elapsed_ms = started.elapsed().as_millis() as u64,
                     "history ready"
                 );
-                decoders.spawn_decoders(history.media());
-                serve(&history, &inbox);
+                decoders.set_media(history.media());
+                decoders.spawn_decoders();
+                serve(history, &inbox, &decoders);
             })?;
         Ok((Self { jobs }, pool))
     }
@@ -184,14 +205,128 @@ impl HistoryWorker {
     }
 }
 
-fn serve(history: &History, inbox: &mpsc::Receiver<Job>) {
+/// The folder stamps catch first recording and additions/removals of replica folders
+/// without reopening every database on every poll.
+fn store_stamps(data: &DataDir) -> (bool, Option<SystemTime>) {
+    (
+        data.database().is_file(),
+        std::fs::metadata(data.sources_root())
+            .and_then(|m| m.modified())
+            .ok(),
+    )
+}
+
+type RefreshKey = (
+    SourceFilter,
+    Option<Timestamp>,
+    u32,
+    Option<(Option<SourceId>, VisualStateId)>,
+);
+
+#[derive(Default)]
+struct RefreshCache {
+    revisions: Vec<i64>,
+    request: Option<RefreshKey>,
+    source_cache: SourceRefresh,
+    counted: Option<Instant>,
+    sources: Vec<SourceInfo>,
+}
+
+impl RefreshCache {
+    fn query(
+        &mut self,
+        history: &History,
+        key: RefreshKey,
+        force: bool,
+        allow_unchanged: bool,
+    ) -> rsrewind_query::Result<Answer> {
+        let revisions = history.revisions()?;
+        let changed = self.revisions != revisions;
+        if allow_unchanged && !force && !changed && self.request == Some(key) {
+            return Ok(Answer::Unchanged);
+        }
+        // Heartbeats also advance SQLite revisions. Reconcile periodically only after
+        // observing a change in history itself, with explicit Latest always exact.
+        let mut sources = history.refresh_sources(&mut self.source_cache, force)?;
+        let recount = !force
+            && sources != self.sources
+            && self
+                .counted
+                .is_some_and(|at| at.elapsed() >= Duration::from_secs(60));
+        if recount {
+            sources = history.refresh_sources(&mut self.source_cache, true)?;
+        }
+        if force || recount || self.counted.is_none() {
+            self.counted = Some(Instant::now());
+        }
+        let (filter, at, limit, selection) = key;
+        let last = sources
+            .iter()
+            .filter(|s| filter.admits(s.source))
+            .filter_map(|s| s.last)
+            .max();
+        let window = at
+            .or(last)
+            .map_or_else(|| Ok(Vec::new()), |at| history.window(filter, at, limit))?;
+        let detail = selection
+            .filter(|(source, _)| filter.admits(*source))
+            .map_or(Ok(None), |(source, id)| {
+                match history.visual_detail(source, id) {
+                    Err(rsrewind_query::QueryError::UnknownSource(_)) => Ok(None),
+                    result => result,
+                }
+            })?;
+        let layout = history.display_layout()?;
+        self.revisions = revisions;
+        self.sources.clone_from(&sources);
+        self.request = Some(key);
+        Ok(Answer::Refresh {
+            sources,
+            problems: history.problems().to_vec(),
+            own_schema: history.own_schema(),
+            layout,
+            window,
+            detail,
+        })
+    }
+}
+
+fn serve(mut history: History, inbox: &mpsc::Receiver<Job>, media: &FramePool) {
+    let mut stamps = store_stamps(history.data_dir());
+    let mut refresh = RefreshCache::default();
     while let Ok(first) = inbox.recv() {
         let mut batch = vec![first];
         batch.extend(inbox.try_iter());
         for job in coalesce(batch) {
-            let started = std::time::Instant::now();
+            let started = Instant::now();
             let kind = job.ask.kind();
-            let answer = answer(history, job.ask);
+            let answer = match job.ask {
+                Ask::Refresh {
+                    filter,
+                    at,
+                    limit,
+                    detail,
+                    force,
+                    allow_unchanged,
+                } => {
+                    let current = store_stamps(history.data_dir());
+                    if stamps != current || (force && !history.problems().is_empty()) {
+                        stamps = current;
+                        history = History::open(history.data_dir());
+                        media.set_media(history.media());
+                        refresh = RefreshCache::default();
+                    }
+                    refresh
+                        .query(
+                            &history,
+                            (filter, at, limit, detail),
+                            force,
+                            allow_unchanged,
+                        )
+                        .unwrap_or_else(|error| Answer::Failed(error.to_string()))
+                }
+                ask => answer(&history, ask),
+            };
             tracing::debug!(
                 kind,
                 elapsed_ms = started.elapsed().as_millis() as u64,
@@ -206,6 +341,9 @@ fn serve(history: &History, inbox: &mpsc::Receiver<Job>) {
 /// Keeps the newest job of each replaceable kind, in arrival order; tells the others they were
 /// superseded.
 fn coalesce(batch: Vec<Job>) -> Vec<Job> {
+    let force_refresh = batch
+        .iter()
+        .any(|job| matches!(job.ask, Ask::Refresh { force: true, .. }));
     let newest: Vec<usize> = (0..batch.len())
         .filter(|&i| {
             let kind = batch[i].ask.kind();
@@ -213,8 +351,11 @@ fn coalesce(batch: Vec<Job>) -> Vec<Job> {
         })
         .collect();
     let mut keep = Vec::new();
-    for (i, job) in batch.into_iter().enumerate() {
+    for (i, mut job) in batch.into_iter().enumerate() {
         if newest.contains(&i) {
+            if let Ask::Refresh { force, .. } = &mut job.ask {
+                *force |= force_refresh;
+            }
             keep.push(job);
         } else {
             let _ = job.reply.send(Answer::Superseded);
@@ -226,6 +367,7 @@ fn coalesce(batch: Vec<Job>) -> Vec<Job> {
 fn answer(history: &History, ask: Ask) -> Answer {
     let failed = |e: rsrewind_query::QueryError| Answer::Failed(e.to_string());
     match ask {
+        Ask::Refresh { .. } => Answer::Superseded,
         Ask::Sources => match history.sources() {
             Ok(sources) => Answer::Sources {
                 sources,
@@ -354,7 +496,7 @@ struct Queue {
 pub struct FramePool {
     shared: Arc<(Mutex<Queue>, Condvar)>,
     /// The picture reader, once the history thread has opened the data folder (for exports).
-    media: Arc<OnceLock<MediaReader>>,
+    media: Arc<Mutex<Option<MediaReader>>>,
 }
 
 impl std::fmt::Debug for FramePool {
@@ -375,23 +517,31 @@ impl FramePool {
     fn new() -> Self {
         Self {
             shared: Arc::new((Mutex::new(Queue::default()), Condvar::new())),
-            media: Arc::new(OnceLock::new()),
+            media: Arc::new(Mutex::new(None)),
         }
     }
 
     /// The reader the decoders use, once history is open.
     pub fn media(&self) -> Option<MediaReader> {
-        self.media.get().cloned()
+        self.media
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
-    fn spawn_decoders(&self, media: MediaReader) {
-        let _ = self.media.set(media.clone());
+    fn set_media(&self, media: MediaReader) {
+        *self
+            .media
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(media);
+    }
+
+    fn spawn_decoders(&self) {
         for n in 0..DECODERS {
             let pool = self.clone();
-            let media = media.clone();
             let spawned = std::thread::Builder::new()
                 .name(format!("rsrewind-ui-decode-{n}"))
-                .spawn(move || pool.decode_forever(&media));
+                .spawn(move || pool.decode_forever());
             if let Err(error) = spawned {
                 tracing::warn!(%error, "could not start a frame decoder");
             }
@@ -441,12 +591,16 @@ impl FramePool {
         }
     }
 
-    fn decode_forever(&self, media: &MediaReader) {
+    fn decode_forever(&self) {
         loop {
             let job = self.next();
             if job.reply.is_canceled() {
                 continue;
             }
+            let Some(media) = self.media() else {
+                let _ = job.reply.send(FrameAnswer::Dropped);
+                continue;
+            };
             let answer = match media.frame(job.key.0, &job.media_path) {
                 Ok(frame) => match thumb::downscale(
                     &frame.pixels,
@@ -502,6 +656,45 @@ mod tests {
         assert!(matches!(&kept[2].ask, Ask::Search { query, .. } if query.text == "kon"));
         assert!(matches!(ra.try_recv(), Ok(Some(Answer::Superseded))));
         assert!(matches!(rc.try_recv(), Ok(Some(Answer::Superseded))));
+    }
+
+    #[test]
+    fn unacknowledged_refresh_is_replayed_even_if_sqlite_is_unchanged() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let history = History::open(&DataDir::new(dir.path()));
+        let mut cache = RefreshCache::default();
+        let key = (SourceFilter::All, Some(Timestamp(100)), 20, None);
+        assert!(matches!(
+            cache.query(&history, key, true, false),
+            Ok(Answer::Refresh { .. })
+        ));
+        assert!(matches!(
+            cache.query(&history, key, false, false),
+            Ok(Answer::Refresh { .. })
+        ));
+        assert!(matches!(
+            cache.query(&history, key, false, true),
+            Ok(Answer::Unchanged)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_queued_poll_keeps_the_requested_recount() {
+        let refresh = |force| Ask::Refresh {
+            filter: SourceFilter::All,
+            at: None,
+            limit: 20,
+            allow_unchanged: true,
+            detail: None,
+            force,
+        };
+        let (forced, mut reply) = job(refresh(true));
+        let (poll, _answer) = job(refresh(false));
+        let kept = coalesce(vec![forced, poll]);
+        assert_eq!(kept.len(), 1);
+        assert!(matches!(kept[0].ask, Ask::Refresh { force: true, .. }));
+        assert!(matches!(reply.try_recv(), Ok(Some(Answer::Superseded))));
     }
 
     #[test]
