@@ -12,6 +12,7 @@ mod timespec;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use rsrewind_core::config_edit::{edit_config, read_config};
 use rsrewind_core::{CaptureState, Config, DataDir, SearchQuery, Timestamp};
 use rsrewind_query::{History, SourceFilter};
 use rsrewind_storage::{RecorderStatus, StorageError, Store};
@@ -1271,49 +1272,12 @@ fn mcp(data: &DataDir, enable: bool, disable: bool) -> Result<ExitCode> {
 /// verified (it parses, `mcp.enabled` is what was asked, nothing else changed) and then replaces the
 /// file atomically.
 fn set_mcp_enabled(path: &std::path::Path, on: bool) -> Result<()> {
-    let text = match std::fs::read(path) {
-        Ok(bytes) => String::from_utf8(bytes).map_err(|_| {
-            anyhow::anyhow!(
-                "{} is not valid UTF-8; fix it first (nothing was changed)",
-                path.display()
-            )
-        })?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
-    };
-    let before = Config::parse(&text).map_err(|e| {
-        anyhow::anyhow!(
-            "{} does not parse ({e}); fix it first (nothing was changed)",
-            path.display()
-        )
-    })?;
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| {
-        anyhow::anyhow!(
-            "{} does not parse ({e}); nothing was changed",
-            path.display()
-        )
-    })?;
-    if !doc.contains_key("mcp") {
-        doc["mcp"] = toml_edit::table();
-    }
-    let Some(mcp) = doc["mcp"].as_table_like_mut() else {
-        bail!(
-            "[mcp] in {} is not a table; nothing was changed",
-            path.display()
-        );
-    };
-    mcp.insert("enabled", toml_edit::value(on));
-    let new = doc.to_string();
-    let after = Config::parse(&new)
-        .map_err(|e| anyhow::anyhow!("the edit would not parse ({e}); nothing was changed"))?;
-    let mut expected = before;
-    expected.mcp.enabled = on;
-    if after != expected {
-        bail!("the edit would change more than [mcp] enabled; nothing was changed");
-    }
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, &new).with_context(|| format!("write {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("replace {}", path.display()))
+    let (text, mut config) =
+        read_config(path).map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
+    config.mcp.enabled = on;
+    edit_config(path, &text, &config)
+        .map(|_| ())
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
 }
 
 /// `rsrewind ui --appearance`.

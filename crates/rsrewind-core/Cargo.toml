@@ -9,8 +9,8 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
 toml.workspace = true
+toml_edit = "0.25"
 chrono.workspace = true
 thiserror.workspace = true
 
@@ -22,6 +22,7 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

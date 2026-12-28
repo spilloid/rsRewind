@@ -6,6 +6,7 @@
 
 pub mod capabilities;
 pub mod config;
+pub mod config_edit;
 pub mod error;
 pub mod event;
 pub mod gap;
@@ -16,6 +17,7 @@ pub mod schema;
 pub mod search;
 pub mod source;
 pub mod time;
+pub mod viewer_config;
 
 pub use capabilities::{Capabilities, SessionCapabilities};
 pub use config::{Config, McpConfig};
