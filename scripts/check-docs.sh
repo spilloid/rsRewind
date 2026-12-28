@@ -31,10 +31,7 @@ done
 stale=$(grep -oh 'releases/download/v[0-9][0-9.]*' site/*.html site/*.js | grep -v "v$declared\$" || true)
 [ -z "$stale" ] || { say "site/install.html links a different version: $stale"; fail=1; }
 
-# The site must not load anything from other servers (it is a privacy tool's site).
-if grep -nE '(src|href)="https?://' site/*.html | grep -vE 'href="https://github\.com/spilloid/rsRewind' ; then
-  say "site pages must not reference other hosts (see above)"; fail=1
-fi
+# check-site.py enforces local assets and validates each outbound link independently.
 if grep -nE '<script|@import|url\(https?:' site/*.html site/style.css | grep -vE '^site/(index|install)\.html:[0-9]+:<script src="platform\.js" defer></script>$'; then
   say "site permits only the local platform selector and no remote CSS (see above)"; fail=1
 fi

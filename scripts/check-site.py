@@ -5,6 +5,12 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 root = Path(__file__).resolve().parent.parent / 'site'
+# Only user-initiated links may leave the site. Limit the companion app to the
+# two matching preview release pages, never a script, image or other resource.
+companion_releases = {
+    'https://github.com/Spillers-Technology/tuldMi/releases/tag/shared-library-preview-0.9.0-20261228',
+    'https://github.com/Spillers-Technology/tuldMi/releases/tag/intel-preview-0.9.0-20261228',
+}
 
 
 class Page(HTMLParser):
@@ -18,15 +24,30 @@ class Page(HTMLParser):
         self.feed(path.read_text(encoding='utf-8'))
 
     def handle_starttag(self, tag, attrs):
+        keys = [key for key, _ in attrs]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f'{self.path}: duplicate attribute on {tag}')
         attrs = dict(attrs)
         if 'id' in attrs:
             assert attrs['id'] not in self.ids, f'{self.path}: duplicate id'
             self.ids.add(attrs['id'])
         self.headings += tag == 'h1'
         self.mains += tag == 'main'
-        for name in ('href', 'src'):
-            if name in attrs:
-                self.refs.append(attrs[name])
+        for name in ('href', 'src', 'srcset'):
+            if name not in attrs:
+                continue
+            value = attrs[name]
+            if name == 'srcset':
+                self.refs.extend(item.strip().split()[0] for item in value.split(','))
+            elif tag == 'a' and name == 'href' and (
+                value.startswith('https://github.com/spilloid/rsRewind/')
+                or value in companion_releases
+            ):
+                continue
+            elif tag == 'link' and attrs.get('rel') == 'icon' and value.startswith('data:image/'):
+                continue
+            else:
+                self.refs.append(value)
 
 
 pages = {path.resolve(): Page(path) for path in root.glob('*.html')}
@@ -35,7 +56,7 @@ for path, page in pages.items():
     for ref in page.refs:
         url = urlsplit(ref)
         if url.scheme or url.netloc:
-            continue
+            raise ValueError(f'{path}: unexpected external reference: {ref}')
         target = (path.parent / unquote(url.path)).resolve() if url.path else path
         assert target.is_relative_to(root.resolve()), f'{path}: outside site: {ref}'
         assert target.is_file(), f'{path}: missing {ref}'
