@@ -334,6 +334,12 @@ visual state for timestamp/app/window/monitor display, with a highlighted snippe
 (`snippet(ocr_fts, 0, '[', ']', '…', 12)`) and a default/max result limit (20/200) to keep a broad
 query cheap.
 
+The bounded `moments_at_times` query accepts absolute Unix milliseconds. It chooses one observation per
+permitted source and full display identity, using the inclusive persisted interval. The latest start wins
+an overlap, followed by the largest event ID in that store. Original capture time is separate from the
+observation interval. A paused or excluded stretch supplies no candidate. The existing `moment_at` tool
+can still return nearby preceding context and marks it accordingly.
+
 ## UI boundary
 
 `rsrewind-ui` is a separate crate and a separate *process* from the recorder (see
@@ -393,6 +399,23 @@ is aborted (the decoder skips cancelled requests), and its texture uses its own 
 never displaces thumbnails and is freed in `Pipeline::trim` the frame it leaves the screen.
 Stepping uses `History::later` / `recent` filtered to the picture's source, skipping repeated
 observations of the same picture.
+
+The status poll refreshes history on the worker. SQLite revisions also reflect an extended static span
+or late OCR. Per-source event watermarks track appends and trigger an exact recount after a deletion fence
+or retention moves the first event. A periodic reconciliation covers other changes. Live follows the
+fresh end of the active filter. Browsing preserves the camera and selection; a stale response cannot
+move it. Display arrangement comes from the last geometry in each source's monitor table. The display
+key is the source plus full OS device name, and explicit presentation preferences live in `viewer.toml`.
+
+The optional tuldMi integration starts its versioned local, read-only helper over inherited stdio. It
+requests bounded transcript windows and searches from a compatible installed app. The helper owns access
+to the encrypted library. rsRewind keeps the result in viewer memory and does not pass tuldMi text through
+its MCP server. The viewer's alignment offset changes correlation only and leaves recorded time intact.
+
+The screenshot crop path uses a checked rectangle in original pixel coordinates. The MCP server first
+applies the per-request screen, machine and age settings and encodes the selected pixels locally. Its
+normal response byte limit still applies. The browser-assisted update action delegates to the system
+browser; offline feed tooling sits outside the Rust workspace.
 
 ## Replication (probes and a central instance)
 

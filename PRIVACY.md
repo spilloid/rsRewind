@@ -306,15 +306,33 @@ Not implemented yet; tracked here so the gap is explicit rather than silent:
 
 ## AI assistants (MCP)
 
-`rsrewind mcp` lets an AI assistant you configure read your history. **It is off until you run `rsrewind mcp
---enable`**, because most assistants send what they read to their provider's servers: that is the only way rsRewind
-history leaves your computer, and only for what the assistant asks for. When on, agents see recognized text, app and
+`rsrewind mcp` lets an AI assistant you configure read your history. **It is off until you enable it in Settings or run
+`rsrewind mcp --enable`**. Most assistants send the results they request to their provider's servers. When on, agents see recognized text, app and
 window names from the last 30 days by default; screenshots only if you set `allow_screenshots = true`; only the
 machines you list under `[mcp] sources`. Agents cannot resume recording, forget, export or import. rsRewind logs each
 agent call's tool name, a call number it generates itself, the decision, result count and duration; never
 the client's request id, its arguments, or what was returned. These limits govern only what `rsrewind mcp`
 answers: an assistant that can also read files or run commands as you (a coding agent, for example) can read the
 data folder directly, screenshots included, whatever `[mcp]` says. See `docs/mcp.md`.
+
+A batch time query returns observations only from the permitted period and machines. Cropped and full
+screenshots use the same screenshot permission. An explicit crop must fit the original image and returns
+only those pixels. Preview the scope before copying or saving a clip. Clipboard contents and exported
+files are outside rsRewind's retention and Forget controls.
+
+## Local conversation replay and updates
+
+Local tuldMi replay uses an independent opt-in in each app. The app that owns the conversation library
+decides access and supplies bounded results locally over stdio. Other processes running under your
+login can request transcript text while that permission is enabled. rsRewind keeps the transcript in the viewer
+and does not add it to the search database or return it through its MCP server. A transcript displayed on
+screen can appear in an ordinary recording. The paired candidate recorder checks for a protected
+viewer window immediately before and after a Mac capture and skips affected displays. This does
+not protect against older recorders, screenshots, or every window transition. Pause capture before opening sensitive conversations if you
+want to keep their words out of the screen history.
+
+Settings → Updates opens the official release page only when requested. The browser can share normal
+connection metadata with GitHub. No background update request or installation is enabled.
 
 ## macOS (2026-10-10; refreshed 2026-10-11)
 

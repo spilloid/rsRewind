@@ -52,6 +52,13 @@ This release includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MS
 
 Screenshots and recognized text stay in your local store unless you export them or enable an integration that shares them. rsRewind captures screen pixels and available window metadata; it does not record keystrokes or audio. Platform support and privacy enforcement have limits described in the linked guides.
 
+## Support replay in the unreleased candidate
+
+- **Follow or browse:** Latest refreshes the history and follows the newest observation. Scrubbing and selecting evidence keep your place while history updates. Use **Back to live** to resume following. Display lanes use the latest recorded physical layout and can be renamed or reordered in Settings.
+- **Connect tuldMi:** Enable local replay in tuldMi under **Settings → Privacy & data**, then choose **Connect tuldMi** in the rsRewind Conversation inspector. A compatible installation supplies nearby speaker turns. Select one to inspect recorded screens at that instant, or open its audio in tuldMi. Older releases without the local replay helper can still run independently.
+- **Share selected evidence:** Open a picture, use **Crop** to select original-image pixels, and copy the region. **Copy note context** provides references you can review before pasting. For an assistant, use the independent MCP permissions in each product. rsRewind's batch lookup reports strict observation coverage and its screenshot tool supports explicit crops. [MCP guide](docs/mcp.md)
+- **Manage updates:** Settings shows the current version and can open the official release notes in your browser. Background checks and installation depend on a trusted signed feed. [Update design](docs/design/desktop-updates.md)
+
 ## Help and development
 
 [Documentation](docs/README.md) · [Release notes](CHANGELOG.md) · [Known issues](https://github.com/spilloid/rsRewind/issues) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)

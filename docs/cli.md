@@ -18,7 +18,7 @@ On Windows, the installer does not add the executable to PATH; in PowerShell use
 | `rsrewind mark add [--at TIME \| --at-ms MS] [--label TEXT \| --label-stdin] [--json]` | Mark a moment (default: now) with an optional one-line label of up to 120 characters (`--label-stdin` reads it from standard input, so it stays out of the process list). Refused inside forgotten time. |
 | `rsrewind mark list [--json]` / `mark rename <id> --label TEXT\|--label-stdin` / `mark remove <id>` | List, relabel or delete marks. Marks stay in this data folder (never exported); `forget` and age retention delete the ones in their range. The window's M key and marks panel run these. |
 | `rsrewind forget <since> --yes` | Delete recent history from the active store (screenshots, text, window titles). |
-| `rsrewind ui` | Open the rewind window (its own process; `--foreground` stays attached). |
+| `rsrewind ui [--settings \| --at-ms MS]` | Open the rewind window. The unreleased candidate can open Settings or cue an absolute Unix millisecond without starting capture. `--foreground` stays attached. |
 | `rsrewind export` | Seal settled history into segment files for another machine. |
 | `rsrewind import <files or folders>` | Merge segment files from other machines (safe to repeat). |
 | `rsrewind sources` | List the machines whose history this one holds. |
@@ -54,7 +54,7 @@ Run `rsrewind data-dir` to find your history. Defaults:
 | Linux | `$XDG_DATA_HOME/rsRewind`, or `~/.local/share/rsRewind` |
 | macOS | `~/Library/Application Support/rsRewind` |
 
-`config.toml` holds settings and privacy rules; `recall.db` holds events and recognized text; `media/` holds screenshots; `backups/` holds database backups; `outbox/` holds exports; `sources/` holds imported history. Stop the recorder before moving its store. `RSREWIND_DATA_DIR` or `--data-dir` selects another location. Defaults retain 90 days with a 50 GB soft storage limit, which counts `recall.db`, its WAL and `media/` only (not backups, exports, outbox, sources or logs) and is enforced hourly. Data is unencrypted at rest. Forgetting history does not erase exported copies or backups.
+`config.toml` holds settings and privacy rules; the candidate stores display presentation preferences in `viewer.toml`; `recall.db` holds events and recognized text; `media/` holds screenshots; `backups/` holds database backups; `outbox/` holds exports; `sources/` holds imported history. Stop the recorder before moving its store. `RSREWIND_DATA_DIR` or `--data-dir` selects another location. Defaults retain 90 days with a 50 GB soft storage limit, which counts `recall.db`, its WAL and `media/` only (not backups, exports, outbox, sources or logs) and is enforced hourly. Data is unencrypted at rest. Forgetting history does not erase exported copies or backups.
 
 ### Choose which displays to record
 

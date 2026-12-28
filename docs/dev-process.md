@@ -376,3 +376,17 @@ Intel Mac verification passed 73 UI tests in the workspace sandbox, including a 
 the installed FFmpeg's x265 library path supplied for the test. The sandbox blocks AppKit pasteboard
 access. Both native tests passed when the same test binary ran with desktop access and only the
 private-pasteboard tests selected. Formatting, diff whitespace and the docs and site checks passed.
+
+## 2026-12-27–28 · Local support replay candidate
+
+Astra coordinated against 2150e985. The shared contract fixed inclusive observation coverage, full display identities per source, independent consent and synthetic-only verification before integration. These roles follow the owner's requested team. Per-agent billing and exact token totals were unavailable.
+
+| Work | Owner | Outcome |
+| --- | --- | --- |
+| Coverage, worker, MCP and offline feed proof | Sol (gpt-6.2-sol) | Tested exact boundaries, static spans with a busy second display, crops, direct denial and interrupted simulated upgrades. |
+| Config editor, Settings, three-display fixture and site | Luna (gpt-6-luna) | Checked stale edits, image scope, desktop and phone pages. |
+| Conversation protocol, adapter and Mac window protection | Additional Sol | Separate opt-in, read-only helper, expiring responses, consent checks and synthetic fixture. |
+| Viewer integration, navigation, crops, persistence gaps and validation | Astra | Corrected stale results and capture failures. Fixed the fixture to print visual state IDs after pause markers. |
+| Independent boundary and release review | Separate Astra reviewers (gpt-6.3-astra and a fresh review session) | Challenged revocation, permissions, startup state and publisher trust. Rechecked login detection and the stale display map fix after an identical-monitor swap was identified. |
+
+Linux workspace build, formatting and strict Clippy passed. Tests passed 463 with two ignored, including an existing dropped-candidate limitation and a separate Tesseract fixture. The synthetic viewer ran on an Intel Mac across two 1× displays and a 2× panel. Real privacy transitions, mixed-version upgrades, trusted distribution and paired bundle navigation still require dedicated validation. A cross-family reviewer was unavailable. This entry records a candidate review only.

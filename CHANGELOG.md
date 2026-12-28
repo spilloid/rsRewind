@@ -6,6 +6,25 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Settings for capture, display names and order, retention, text recognition and assistant access.
+- Optional local conversation replay with a compatible tuldMi installation and independent consent.
+- Original-pixel screenshot crops and a reviewable note-context export.
+- The bounded MCP `moments_at_times` lookup for strictly covering displays, Unix millisecond timestamps
+  and explicit screenshot crops under the existing image permission.
+- Settings → Updates shows the current version and opens the official release page on request.
+
+### Fixed
+
+- Latest queries fresh history. Browsing retains its position while the viewer receives static-span
+  extensions and delayed OCR. Display lanes follow recorded physical arrangement where available.
+
+### Known issues
+
+- Background update checks and installation require a trusted signed feed and verified upgrades.
+- Older tuldMi builds without the local replay helper remain usable independently.
+
 ## [0.2.4] - 2026-12-26
 
 ### Changed
