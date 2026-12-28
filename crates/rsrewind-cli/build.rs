@@ -1,7 +1,12 @@
-//! Windows only: give rsrewind.exe its icon (and the version resource Cargo fills in from the
+//! Windows: give rsrewind.exe its icon (and the version resource Cargo fills in from the
 //! package), so Explorer, the taskbar, the Start menu and Windows search show the rsRewind mark.
 
 fn main() {
+    // Swift runtime link arguments in library build scripts do not propagate to a standalone
+    // binary. Provide the system runtime path even when launching outside Cargo or an app bundle.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    }
     #[cfg(windows)]
     {
         let icon = "../../assets/icon/rsrewind.ico";
