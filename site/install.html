@@ -43,7 +43,7 @@ install -m 755 rsrewind-v0.2.4-linux-x86_64/rsrewind ~/.local/bin/rsrewind
 
 <section><h2>After installing</h2><div class="grid"><div class="card"><h3>Your first few minutes</h3><p>Record something harmless, search for it, and learn the icon's controls.</p><a href="guide.html">Open the guide →</a></div><div class="card"><h3>Set your boundaries</h3><p>Exclusions, retention and what forget does and does not delete.</p><a href="privacy.html">Privacy and controls →</a></div><div class="card"><h3>Add another computer</h3><p>Export history there, import it here, search both.</p><a href="probes.html">Multiple computers →</a></div></div></section>
 <section id="mac-preview">
-  <div class="kicker" id="intel-preview">Optional prerelease · macOS 14+</div>
+  <div class="kicker" id="intel-preview">Latest Mac preview · macOS 14+</div>
   <h2>Try conversation replay in v0.3.0</h2>
   <p>Open <strong>Apple menu → About This Mac</strong>. If Chip says Apple M1, M2 or another M-series chip, choose Apple Silicon. If Processor says Intel, choose Intel. For conversation replay, use macOS 15.4 or later and the matching tuldMi v0.9.0 preview. rsRewind also works on its own.</p>
   <div class="callout warn"><p><strong>Try the previews in a separate macOS account.</strong> Opening a second app copy under your usual login still uses your existing library. tuldMi converts a 0.7 library in place on first launch. Back up the entire closed library and keep access to the original login Keychain before upgrading. Both previews are ad hoc signed and unnotarized. Permissions may need approval again. Paired upgrades and recovery still need testing.</p></div>
@@ -70,7 +70,7 @@ install -m 755 rsrewind-v0.2.4-linux-x86_64/rsrewind ~/.local/bin/rsrewind
       <p>For conversations, get <a href="https://github.com/Spillers-Technology/tuldMi/releases/tag/intel-preview-0.9.0-20261228">tuldMi for Intel</a>. Choose <code>tuldMi_0.9.0_x64.dmg</code> and its checksum.</p>
     </div>
   </div>
-  <p>Move the apps into the test account’s Applications folder. Use harmless content to verify recording permissions. Older recorders can capture visible transcripts. Pause recording before displaying sensitive conversations.</p>
+  <p>Move the apps into the test account’s Applications folder. Use harmless content to verify recording permissions. Normal launch starts capture once permitted. Closing the window leaves recording running. Choose Quit in the menu bar to stop. On a work device, check recording and installation policies first. Older recorders can capture visible transcripts. Pause recording before displaying sensitive conversations.</p>
   <p>Turn on local replay in tuldMi only if other processes under your login may read transcript text. <a href="guide.html#support-note">Try the synthetic support call</a>. When finished, revoke access in tuldMi, disconnect in rsRewind and quit the previews before returning to your stable setup.</p>
 </section>
 </main>
