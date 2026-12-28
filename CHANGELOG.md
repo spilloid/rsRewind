@@ -6,6 +6,17 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
+> **Intel Mac preview only.** History is unencrypted at rest. [Known privacy gaps](https://github.com/spilloid/rsRewind/issues/12)
+> remain open. Use a disposable account and harmless data for evaluation. The Mac app is ad hoc
+> signed and unnotarized. Keep the stable app and its data available. Desktop upgrades and
+> consent continuity still need testing.
+
+Choose a sentence to review the screens recorded at that time. Each display keeps its own lane,
+so you can isolate a dialog for a support note without sharing the other monitors. This preview
+pairs with the tuldMi 0.9.0 Intel Mac preview. Both apps also work independently.
+
 ### Added
 
 - Settings for capture, display names and order, retention, text recognition and assistant access.
@@ -19,11 +30,38 @@ All notable changes to this project are documented in this file. The format foll
 
 - Latest queries fresh history. Browsing retains its position while the viewer receives static-span
   extensions and delayed OCR. Display lanes follow recorded physical arrangement where available.
+- Capture failures break the recorded interval, even when the same picture returns.
+- Note references follow the aligned speech cue. Moving away clears a stale selection.
+
+### Security
+
+- The Mac recorder compares display identities, positions and scaling across window checks
+  and capture. It drops an inconsistent frame and refreshes the layout.
+- The local conversation permission lets processes under your login request transcript text.
+  Audio stays in tuldMi. The two assistant permissions are separate from local replay.
 
 ### Known issues
 
-- Background update checks and installation require a trusted signed feed and verified upgrades.
-- Older tuldMi builds without the local replay helper remain usable independently.
+- An older recorder or another screen capture tool can save visible transcript text. Pause
+  recording before opening sensitive turns. Existing Mac libraries may need manual lane ordering.
+- Paired bundle navigation, Screen Recording permission across upgrades, Keychain continuity
+  and recovery still need real-world validation. Background checks and installs are unavailable.
+- The optional Mac OCR bridge can still transfer queued images during a recording pause.
+  Stop the bridge separately if you need transfers to stop.
+
+### Upgrade notes
+
+The stable release remains [v0.2.4](https://github.com/spilloid/rsRewind/releases/tag/v0.2.4).
+Use the Intel preview in a separate test account. Verify the archive against its supplied checksum.
+Keep just one compatible bundle of each app in Applications or the test account's Applications
+folder. Quit from the menu bar before changing any test installation. Preserve the history folder
+and configuration, and verify capture and exclusions with a harmless session. No schema
+migration is required for rsRewind.
+
+For optional replay, use macOS 15.4 or newer and both Intel previews. Enable **Show my
+conversations in rsRewind** in tuldMi under **Settings → Privacy & data → Local replay**, then
+choose **Connect tuldMi** in rsRewind. To revoke access, turn the permission off in tuldMi
+and disconnect the viewer. The older assistant helper cannot supply local replay.
 
 ## [0.2.4] - 2026-12-26
 

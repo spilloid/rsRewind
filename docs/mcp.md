@@ -80,6 +80,8 @@ successful tools also return JSON text and `structuredContent` matching their ad
 
 ## Replay a support call
 
+The batch lookup and explicit crop options require the rsRewind 0.3.0 Intel Mac preview. The tuldMi 0.9.0 preview supplies millisecond speech times. Use the assistant command shown in that app’s Settings. Older builds may use a separate helper. Local viewing is independent of assistant access.
+
 Use the precise UTC timestamps from tuldMi's separately authorized MCP server. Pass up to 16 of them to rsRewind in
 one call.
 

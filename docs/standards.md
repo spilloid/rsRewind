@@ -8,7 +8,7 @@ subject to STD-003 (doc freshness): a claim here that goes stale is a bug, not a
 
 | Standard | Status | Evidence / reason |
 |---|---|---|
-| STD-001 adversarial review | adopted, review debt | `docs/dev-process.md` has a real log (MVP bootstrap, Astra remediation unit A, replication, UI). The Astra review covered the first slice only: the replication/import path and the UI have **not** been adversarially reviewed. Operator direction 2026-10-07: the full review ritual is not required for this repo; major decisions are instead filed as proposed motions in `corporate-strategy/board/proposals/` (`rsrewind-portfolio-status`, `rsrewind-network-transport`, `rsrewind-linux-wayland-port`). |
+| STD-001 adversarial review | adopted, review debt | `docs/dev-process.md` has a real log (MVP bootstrap, Astra remediation unit A, replication, UI). The first review covered the initial slice. Subsequent reviews included the replay UI and display privacy checks. Independent security review of replication and import remains open. Operator direction 2026-10-07: the full review ritual is not required for this repo; major decisions are instead filed as proposed motions in `corporate-strategy/board/proposals/` (`rsrewind-portfolio-status`, `rsrewind-network-transport`, `rsrewind-linux-wayland-port`). |
 | STD-002 PR template | adopted | `.github/PULL_REQUEST_TEMPLATE.md` has the required sections and a synthetic-data clause. `check.sh std-002` passes against this repo (run 2026-10-07 on a temporary copy of the checker with rsRewind added to its repo list). |
 | STD-003 doc freshness | adopted | Rule 1: `scripts/check-docs.sh` (run by CI and the Pages workflow) compares the version in `Cargo.toml`, `CHANGELOG.md`, `README.md` and `site/`. Rule 2: stated in CONTRIBUTING. Rule 3: the numbered release runbook in CONTRIBUTING includes the docs step. Rule 4: dated quarantine list in CLAUDE.md. History: the README claimed "nothing works yet" for the whole of v0.0.1 and was corrected on 2026-10-07. The company `check.sh` reports UNKNOWN for std-003/std-007-changelog here because it cannot read a Cargo workspace version, not because of a failure. |
 | STD-004 identity architecture | n/a | No accounts, sessions or user identity. Replication uses random per-installation source ids, which identify a data folder, not a person. |
@@ -23,6 +23,16 @@ The display opt-out and timeline GIF changes received independent adversarial re
 rounds and synthetic checks are recorded in [the dev log](dev-process.md). Real-Mac acceptance for
 two-display capture and GIF paste into a destination app remains open. The Pages workflow checks
 that the version in the installation guide is public before deploying its download links.
+
+## Intel Mac preview · 2026-12-28
+
+The v0.3.0 preview uses an Intel Mac prerelease tag. Its website keeps the standard download
+buttons on the official stable release page. See [the dev log](dev-process.md) for review
+scope. The synthetic viewer was checked on three physical displays at 1× and 2×, including
+the error, a pause and the retest in a single window. These checks cover the viewer only.
+Paired app consent, Keychain access, screen capture after monitor changes, clipboard behavior
+in a destination app and real upgrade recovery still require hardware checks. No automatic
+update installation is enabled.
 
 ## Portfolio status
 

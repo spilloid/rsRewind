@@ -2,11 +2,15 @@
 
 **Find anything you saw.** rsRewind records what changes on your screen, reads the words on it, and lets you search and rewind your own history. Recording, text recognition and search run on your computer by default. No account or server is required.
 
-**Current release: v0.2.4** · [Get rsRewind](https://spilloid.github.io/rsRewind/install.html) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
+**Current release: v0.3.0** · **Intel Mac preview only** · [Replay guide](docs/replay.md) · [Preview notes](CHANGELOG.md#030---2026-12-28)
 
-![rsRewind displaying synthetic history in the rewind window](site/img/room-dark.png)
+**Stable release v0.2.4** · [Stable downloads](https://github.com/spilloid/rsRewind/releases/latest) · [First few minutes](https://spilloid.github.io/rsRewind/guide.html) · [Website](https://spilloid.github.io/rsRewind/)
 
-*The rewind window on made-up history: three computers with one recorded display each.*
+The Intel Mac preview tag is `intel-preview-0.3.0-20261228`. For local conversation replay, pair it with tuldMi `intel-preview-0.9.0-20261228` on macOS 15.4 or later and grant local access in tuldMi. The standard download links still point to the stable release. Use a separate test account and harmless history for the preview.
+
+![The Intel Mac preview selects a support-call sentence and shows the print error on the right display.](site/img/replay/replay-dark.png)
+
+*Synthetic preview · One computer, three recorded displays. The large picture follows the selected display.*
 
 ## Why rsRewind
 
@@ -18,7 +22,7 @@
 - **You decide what to keep.** Defaults keep 90 days with a 50 GB soft limit. Pause, resume, forget the last ten minutes or hour in two clicks, set retention and exclusions in one `config.toml`.
 - **One Rust executable.** `rsrewind` runs the recorder, the window, the tray or menu-bar icon, the command line and an optional MCP server. No browser runtime. MIT licensed.
 
-## Choose your platform
+## Choose your stable package
 
 | Platform | What you get |
 |---|---|
@@ -26,7 +30,7 @@
 | **macOS 14+ · Apple Silicon and Intel** | [Choose a native Mac disk image](https://spilloid.github.io/rsRewind/install.html#macos). ScreenCaptureKit recording, Core Image frame conversion with Metal and a CPU fallback, Apple Vision text recognition, a menu-bar item and login startup through a per-user LaunchAgent. Ad-hoc signed. Gatekeeper may ask for approval. [Mac reference](docs/macos.md). |
 | **Linux · x86-64** | [AppImage or tarball](https://spilloid.github.io/rsRewind/install.html#linux). Recording requires KDE Plasma 6 on Wayland (KWin provides screenshots and the window list); install Tesseract for text search. Other desktops can run the window and import history. |
 
-This release includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MSI are Authenticode-signed.
+The stable release includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MSI are Authenticode-signed.
 
 ## Your first few minutes
 
@@ -52,7 +56,9 @@ This release includes six downloads and `SHA256SUMS.txt`. The Windows EXE and MS
 
 Screenshots and recognized text stay in your local store unless you export them or enable an integration that shares them. rsRewind captures screen pixels and available window metadata; it does not record keystrokes or audio. Platform support and privacy enforcement have limits described in the linked guides.
 
-## Support replay in the unreleased candidate
+## Support replay in the Intel Mac preview
+
+Open Settings with `rsrewind ui --settings`. To cue the viewer at a known Unix millisecond without starting capture, use `rsrewind ui --at-ms 1796126410125`. These options require the preview.
 
 - **Follow or browse:** Latest refreshes the history and follows the newest observation. Scrubbing and selecting evidence keep your place while history updates. Use **Back to live** to resume following. Display lanes use the latest recorded physical layout and can be renamed or reordered in Settings.
 - **Connect tuldMi:** Enable local replay in tuldMi under **Settings → Privacy & data**, then choose **Connect tuldMi** in the rsRewind Conversation inspector. A compatible installation supplies nearby speaker turns. Select one to inspect recorded screens at that instant, or open its audio in tuldMi. Older releases without the local replay helper can still run independently.

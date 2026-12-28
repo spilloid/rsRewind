@@ -7,7 +7,11 @@ clock, and starts at login through a per-user LaunchAgent.
 
 [Install steps](https://spilloid.github.io/rsRewind/install.html#macos) · [Everyday guide](https://spilloid.github.io/rsRewind/guide.html) · [Privacy](../PRIVACY.md)
 
-## Install
+## Intel Mac preview
+
+The v0.3.0 Intel preview uses a separate release archive. For paired replay use macOS 15.4 or later and the compatible v0.9.0 tuldMi Intel preview. Verify the supplied checksum before opening the archive. Test in a separate account, keep the original applications and libraries intact, and verify screen permissions with harmless content. See the [replay guide](https://github.com/spilloid/rsRewind/blob/intel-preview-0.3.0-20261228/docs/replay.md) for consent and disconnect steps.
+
+## Install the stable release
 
 Choose `rsrewind-vX.Y.Z-macos-arm64.dmg` for Apple Silicon or `rsrewind-vX.Y.Z-macos-x86_64.dmg`
 for Intel. Both images have a SHA-256 entry in `SHA256SUMS.txt`.

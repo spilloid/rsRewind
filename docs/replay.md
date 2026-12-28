@@ -1,5 +1,7 @@
 # Replay screen history with tuldMi
 
+For paired replay on macOS 15.4 or newer, use the Intel Mac previews `intel-preview-0.3.0-20261228` (rsRewind) and `intel-preview-0.9.0-20261228` (tuldMi). Use a separate test account and harmless data. Keep a copy of both original apps and preserve the working libraries.
+
 The macOS preview optionally reads local transcripts from a compatible tuldMi build. Install the marked app bundles in Applications or your account's Applications folder. Enable **Show my conversations in rsRewind** in tuldMi under **Settings → Privacy & data → Local replay**, then choose **Connect tuldMi** in the rsRewind Conversation panel.
 
 Use **All**, **Screen text** or **Conversations** beside search. Choose a conversation result or turn to jump the display lanes to its timestamp. Nearby turns highlight when you scrub the screen timeline. **Open in tuldMi** takes the selected event to its own player. In tuldMi, expand a speech event and use **Show in rsRewind** beside a turn. Cueing a timestamp does not start recording or play audio.
@@ -15,7 +17,7 @@ For a missing or incompatible installation, install a compatible tuldMi preview.
 | Installation | What works |
 | --- | --- |
 | Published rsRewind 0.2.4 or tuldMi 0.8.0 and earlier | Use each independently. The older assistant helper cannot answer local replay requests. |
-| Both macOS previews with the v1 resource markers | Local replay after consent. Enable **Open history in rsRewind** in tuldMi to prefer it from the menu bar. **Open tuldMi** always opens the standalone timeline. |
+| rsRewind 0.3.0 and tuldMi 0.9.0 Intel previews with the v1 resource markers | Local replay after consent. Enable **Open history in rsRewind** in tuldMi to prefer it from the menu bar. **Open tuldMi** always opens the standalone timeline. |
 | Other desktop systems, one missing app or an incompatible pair | Use screen history and speech independently. Assistant access always follows each server's own permissions. |
 
 Local access allows other processes under your login to ask tuldMi for text, including remote speakers and phone imports. The marker identifies the protocol generation. It does not authenticate a software publisher. To end access, turn off local replay in tuldMi. Disconnect in rsRewind to clear the panel immediately. Cached turns have an eight-second lease if refresh fails.

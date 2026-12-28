@@ -178,9 +178,12 @@ Claims that cannot be checked mechanically live here with a date (STD-003 rule 4
 date is not allowed; re-verify it or delete it.
 
 - **2026-10-07:** Windows 10 support is unverified. Only Windows 11 (build 26200) has been run.
-- **2026-12-05:** macOS timeline GIF copy passed synthetic encoding tests and native readback on a
-  private pasteboard. Pasting into a destination app has not been checked. The test Mac exposed one
-  active physical display. The two-display recording and opt-out checklist in `docs/macos.md` is open.
+- **2026-12-28:** The synthetic viewer ran on an Intel Mac across three physical screens at 1×
+  and 2×. The error, pause and retest rendered in a single test window. No capture or display
+  exclusions were exercised against the real desktop. The recording checklist in `docs/macos.md`
+  remains open, as do paired app consent, Keychain continuity and actual upgrade recovery.
+  Timeline GIF copy passed synthetic encoding and private pasteboard readback on 2026-12-05.
+  Pasting into a destination app still needs verification.
 - **2026-10-07:** `rsrewind doctor` reports capture as failed when run from a non-interactive session
   (SSH: `GraphicsCaptureSession::IsSupported ... 0x80070424`) and passes in an interactive one. The
   installed v0.0.2 was last confirmed capturing from a scheduled task bound to the console session.

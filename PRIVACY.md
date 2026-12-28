@@ -326,10 +326,12 @@ Local tuldMi replay uses an independent opt-in in each app. The app that owns th
 decides access and supplies bounded results locally over stdio. Other processes running under your
 login can request transcript text while that permission is enabled. rsRewind keeps the transcript in the viewer
 and does not add it to the search database or return it through its MCP server. A transcript displayed on
-screen can appear in an ordinary recording. The paired candidate recorder checks for a protected
+screen can appear in an ordinary recording. The Intel Mac preview recorder checks for a protected
 viewer window immediately before and after a Mac capture and skips affected displays. This does
 not protect against older recorders, screenshots, or every window transition. Pause capture before opening sensitive conversations if you
-want to keep their words out of the screen history.
+want to keep their words out of the screen history. The Mac preview also drops a frame when
+the display identity, position or scale differs from the layout used for privacy checks. A
+display change can leave a short gap while the recorder refreshes its layout.
 
 Settings → Updates opens the official release page only when requested. The browser can share normal
 connection metadata with GitHub. No background update request or installation is enabled.
