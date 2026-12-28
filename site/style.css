@@ -44,6 +44,8 @@ section{display:flex;flex-direction:column;gap:20px;min-width:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .card p{font-size:.97rem;color:var(--muted)}
+#mac-preview .card p code{overflow-wrap:anywhere}
+#mac-preview pre{white-space:pre-wrap;overflow-wrap:anywhere}
 pre,code{font-family:var(--mono)} code{font-size:.9em;background:var(--raised);padding:1px 6px;border-radius:4px}
 pre{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:.88rem;line-height:1.55}
 pre code{background:none;padding:0}
