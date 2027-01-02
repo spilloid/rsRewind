@@ -13,12 +13,16 @@ companion_releases = {
 }
 
 
+base = "https://spilloid.github.io/rsRewind/"
+
+
 class Page(HTMLParser):
     def __init__(self, path):
         super().__init__(convert_charrefs=True)
         self.path = path
         self.ids = set()
         self.refs = []
+        self.canonical = []
         self.headings = 0
         self.mains = 0
         self.feed(path.read_text(encoding='utf-8'))
@@ -33,10 +37,18 @@ class Page(HTMLParser):
             self.ids.add(attrs['id'])
         self.headings += tag == 'h1'
         self.mains += tag == 'main'
+        if tag == "link" and attrs.get("rel") == "canonical":
+            self.canonical.append(attrs.get("href"))
+        if tag == "meta" and attrs.get("property") == "og:image":
+            image = attrs["content"]
+            assert image.startswith(base + "img/"), image
+            self.refs.append(image[len(base):])
         for name in ('href', 'src', 'srcset'):
             if name not in attrs:
                 continue
             value = attrs[name]
+            if tag == "link" and name == "href" and attrs.get("rel") == "canonical":
+                continue  # Exact URL checked separately. Never allow remote src/srcset.
             if name == 'srcset':
                 self.refs.extend(item.strip().split()[0] for item in value.split(','))
             elif tag == 'a' and name == 'href' and (
@@ -53,6 +65,8 @@ class Page(HTMLParser):
 pages = {path.resolve(): Page(path) for path in root.glob('*.html')}
 for path, page in pages.items():
     assert page.headings == 1 and page.mains == 1, f'{path}: needs one h1 and main'
+    target_url = base if path.name == "index.html" else base + path.name
+    assert page.canonical == [target_url], f"{path}: expected canonical {target_url}"
     for ref in page.refs:
         url = urlsplit(ref)
         if url.scheme or url.netloc:
