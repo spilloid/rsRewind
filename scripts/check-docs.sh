@@ -23,6 +23,9 @@ done
 grep -q "^\*\*Current release: v$declared\*\*" README.md \
   || { say "README.md must contain the line '**Current release: v$declared**'"; fail=1; }
 
+grep -Fq "href=\"https://github.com/spilloid/rsRewind/releases/tag/v$declared\"" site/index.html \
+  || { say "Missing current desktop release link on the homepage"; fail=1; }
+
 for page in site/index.html site/install.html; do
   grep -q "v$declared" "$page" || { say "$page does not mention v$declared"; fail=1; }
 done
